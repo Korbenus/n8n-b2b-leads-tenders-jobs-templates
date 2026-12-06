@@ -1,0 +1,616 @@
+{
+  "name": "Weekly Funded US Startups (SEC Form D + Y Combinator) to Google Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Weekly Funded US Startups & Hiring YC Leads → CRM + Slack\n\nAutomatically discover **freshly funded US startups** (official **SEC EDGAR Form D** VC filings) and **currently hiring Y Combinator startups** every Monday morning, enrich them with business emails & LinkedIn URLs, deduplicate them, log them into **Google Sheets**, and send a weekly summary to **Slack**.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Edit Parameters:** Open the **Set Search Parameters** node to customize US state, minimum USD raised, YC keywords, and whether to enable `enrichContacts` (`true`/`false`).\n3. **Connect CRM & Alerts:** Link your **Google Sheets** document (columns: `company_name`, `source`, `funding_or_batch`, `industry`, `location`, `decision_makers`, `website`, `emails`, `linkedin_url`, `source_url`, `captured_at`) and your **Slack** channel.\n\n### Apify Actors Used (Zero-Proxy, 256 MB)\n- **SEC Form D Funded Startups:** https://apify.com/korbenus/us-funded-startups-sec-form-d-scraper\n- **Y Combinator Startups & Contacts:** https://apify.com/korbenus/yc-startups-leads-contacts-scraper\n\n*Typical cost: ~$0.15–$0.50 per weekly run (Pay-Per-Event, zero proxy cost).*",
+        "height": 500,
+        "width": 440,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, -340]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Dual Startup Lead Sources (Parallel)\n- **Top branch:** Official US **SEC Form D** filings from the past 7 days (operating startups only, exact `$ raised` & founders).\n- **Bottom branch:** Actively hiring **Y Combinator** startups matching your target keyword, enriched directly from their official websites.",
+        "height": 180,
+        "width": 560,
+        "color": 5
+      },
+      "id": "note-sources",
+      "name": "Sticky Note — Data Sources",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [620, -260]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Deduplicate, Filter & Sync to CRM\nMerges both sources into one unified lead schema, removes duplicates by company name, keeps actionable leads (with email, LinkedIn, or website), upserts into Google Sheets, and posts a weekly digest to Slack.",
+        "height": 170,
+        "width": 700,
+        "color": 6
+      },
+      "id": "note-crm",
+      "name": "Sticky Note — CRM & Digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1320, -260]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [1],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "trigger-weekly",
+      "name": "Weekly Monday 8AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "param-sec-days",
+              "name": "secDaysBack",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "param-sec-state",
+              "name": "secState",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "param-sec-min-usd",
+              "name": "secMinAmountSoldUsd",
+              "value": 1000000,
+              "type": "number"
+            },
+            {
+              "id": "param-yc-keywords",
+              "name": "ycKeywords",
+              "value": "AI",
+              "type": "string"
+            },
+            {
+              "id": "param-yc-industry",
+              "name": "ycIndustry",
+              "value": "B2B",
+              "type": "string"
+            },
+            {
+              "id": "param-enrich",
+              "name": "enrichContacts",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "param-max",
+              "name": "maxResultsPerSource",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-params",
+      "name": "Set Search Parameters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~us-funded-startups-sec-form-d-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"daysBack\": {{ $json.secDaysBack }},\n  \"state\": \"{{ $json.secState }}\",\n  \"minAmountSoldUsd\": {{ $json.secMinAmountSoldUsd }},\n  \"excludePooledFunds\": true,\n  \"enrichContacts\": {{ $json.enrichContacts }},\n  \"maxResults\": {{ $json.maxResultsPerSource }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-sec-form-d",
+      "name": "Fetch SEC Form D Funded Startups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 0],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~yc-startups-leads-contacts-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"keywords\": \"{{ $json.ycKeywords }}\",\n  \"industry\": \"{{ $json.ycIndustry }}\",\n  \"status\": \"Active\",\n  \"hiringOnly\": true,\n  \"enrichContacts\": {{ $json.enrichContacts }},\n  \"sortBy\": \"newest\",\n  \"maxResults\": {{ $json.maxResultsPerSource }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-yc-startups",
+      "name": "Fetch Hiring Y Combinator Startups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 240],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sec-company",
+              "name": "company_name",
+              "value": "={{ $json.company_name }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-source",
+              "name": "source",
+              "value": "SEC Form D (Funded)",
+              "type": "string"
+            },
+            {
+              "id": "sec-signal",
+              "name": "funding_or_batch",
+              "value": "={{ $json.total_amount_sold_usd ? ('$' + Number($json.total_amount_sold_usd).toLocaleString('en-US') + ' raised') : 'Form D Filed' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-ind",
+              "name": "industry",
+              "value": "={{ $json.industry_group || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-loc",
+              "name": "location",
+              "value": "={{ [$json.city, $json.state].filter(Boolean).join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-exec",
+              "name": "decision_makers",
+              "value": "={{ $json.executives || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-web",
+              "name": "website",
+              "value": "={{ $json.website || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-email",
+              "name": "emails",
+              "value": "={{ $json.emails || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-li",
+              "name": "linkedin_url",
+              "value": "={{ $json.linkedin_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-url",
+              "name": "source_url",
+              "value": "={{ $json.sec_filing_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sec-ts",
+              "name": "captured_at",
+              "value": "={{ $now.toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-sec",
+      "name": "Normalize SEC Form D Leads",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "yc-company",
+              "name": "company_name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-source",
+              "name": "source",
+              "value": "Y Combinator (Hiring)",
+              "type": "string"
+            },
+            {
+              "id": "yc-signal",
+              "name": "funding_or_batch",
+              "value": "={{ ($json.batch || 'YC') + ($json.team_size ? (' — ' + $json.team_size + ' ppl') : '') }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-ind",
+              "name": "industry",
+              "value": "={{ $json.subindustry || $json.industry || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-loc",
+              "name": "location",
+              "value": "={{ $json.location || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-exec",
+              "name": "decision_makers",
+              "value": "={{ $json.one_liner || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-web",
+              "name": "website",
+              "value": "={{ $json.website || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-email",
+              "name": "emails",
+              "value": "={{ $json.emails || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-li",
+              "name": "linkedin_url",
+              "value": "={{ $json.linkedin_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-url",
+              "name": "source_url",
+              "value": "={{ $json.yc_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "yc-ts",
+              "name": "captured_at",
+              "value": "={{ $now.toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-yc",
+      "name": "Normalize YC Leads",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 240]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "merge-leads",
+      "name": "Merge Startup Leads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1220, 120]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "company_name",
+        "options": {}
+      },
+      "id": "dedupe-leads",
+      "name": "Deduplicate by Company Name",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [1440, 120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-email",
+              "leftValue": "={{ $json.emails }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-website",
+              "leftValue": "={{ $json.website }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-linkedin",
+              "leftValue": "={{ $json.linkedin_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "filter-actionable",
+      "name": "Filter Actionable Leads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1660, 120]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["company_name"]
+        },
+        "options": {}
+      },
+      "id": "sheets-upsert",
+      "name": "Upsert Leads to Google Sheets CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1900, 60],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst secCount = rows.filter(r => (r.source || '').includes('SEC')).length;\nconst ycCount = rows.filter(r => (r.source || '').includes('Y Combinator')).length;\nconst withEmail = rows.filter(r => Boolean(r.emails)).length;\n\nconst preview = rows.slice(0, 5).map(r => {\n  const contact = r.emails || r.linkedin_url || r.website || 'No contact';\n  return `• *${r.company_name}* (${r.funding_or_batch}) — ${contact}`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🚀 *Weekly Funded & Hiring Startup Leads*\\n• Total synced to CRM: *${rows.length}* (${secCount} SEC Form D · ${ycCount} Hiring YC)\\n• With direct email: *${withEmail}*\\n\\n*Top 5 highlights:*\\n${preview}`\n  }\n}];"
+      },
+      "id": "code-summary",
+      "name": "Build Weekly Slack Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2140, 60]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-notify",
+      "name": "Send Weekly Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2380, 60],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Weekly Monday 8AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Search Parameters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Search Parameters": {
+      "main": [
+        [
+          {
+            "node": "Fetch SEC Form D Funded Startups",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Hiring Y Combinator Startups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch SEC Form D Funded Startups": {
+      "main": [
+        [
+          {
+            "node": "Normalize SEC Form D Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Hiring Y Combinator Startups": {
+      "main": [
+        [
+          {
+            "node": "Normalize YC Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize SEC Form D Leads": {
+      "main": [
+        [
+          {
+            "node": "Merge Startup Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize YC Leads": {
+      "main": [
+        [
+          {
+            "node": "Merge Startup Leads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Startup Leads": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate by Company Name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate by Company Name": {
+      "main": [
+        [
+          {
+            "node": "Filter Actionable Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Actionable Leads": {
+      "main": [
+        [
+          {
+            "node": "Upsert Leads to Google Sheets CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Upsert Leads to Google Sheets CRM": {
+      "main": [
+        [
+          {
+            "node": "Build Weekly Slack Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Weekly Slack Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}

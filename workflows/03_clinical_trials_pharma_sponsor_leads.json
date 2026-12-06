@@ -1,0 +1,381 @@
+{
+  "name": "Weekly ClinicalTrials.gov Pharma & Biotech Sponsor Leads with Direct Emails to Google Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Weekly Pharma & Biotech Clinical Trials Sponsor Leads → CRM + Slack\n\nAutomatically discover **active commercial pharma & biotech clinical trials** every Monday from the **official NIH ClinicalTrials.gov API v2**, complete with **lead sponsor**, **trial phase**, **patient enrollment**, **principal investigator**, and **direct study contact email & phone**, score high-value **Tier A** prospects (Phase 2/3, large multi-site trials), upsert into **Google Sheets**, and send a weekly digest to **Slack**.\n\n### Ideal For\n- **CROs, clinical trial staffing firms, lab/diagnostics suppliers, medical device vendors, and pharma SaaS sales teams** targeting actively recruiting industry sponsors.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Therapeutic Area:** Open **Set Pharma Search Parameters** to change `condition` (e.g. `oncology`, `diabetes`, `Alzheimer`, `obesity`), `intervention` (`GLP-1`, `CAR-T`, `mRNA`), `sponsor`, `location` (`United States`, `France`, `Germany`), and `status` (`RECRUITING`, `NOT_YET_RECRUITING`).\n3. **Connect Google Sheets & Slack:** Create a `PharmaLeads` tab with headers: `nct_id`, `lead_tier`, `lead_sponsor`, `phases`, `enrollment`, `sites_count`, `conditions`, `interventions`, `contact_name`, `contact_email`, `contact_phone`, `principal_investigator`, `countries`, `brief_title`, `study_url`, `captured_at`.\n\n### Apify Actor Used (Official NIH API v2, Zero-Proxy, 256 MB)\n- **ClinicalTrials.gov Pharma Leads Scraper:** https://apify.com/korbenus/clinical-trials-pharma-leads-scraper\n\n*Typical cost: ~$0.20 per weekly 50-trial scan (Pay-Per-Event, zero proxy cost).*",
+        "height": 560,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-320, -350]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Fetch Commercial Industry Trials With Direct Contacts\nQueries ClinicalTrials.gov API v2 via Apify (`256 MB`, zero proxy) filtered to `industrySponsorsOnly: true` & `contactsOnly: true`, then deduplicates by `nct_id`.",
+        "height": 170,
+        "width": 620,
+        "color": 5
+      },
+      "id": "note-fetch",
+      "name": "Sticky Note — NIH API Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [640, -210]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Score Tier A/B Sponsors, Sync CRM & Alert Slack\nScores high-budget multi-site Phase 2/3 trials with zero external LLM key, filters leads with direct email or phone, upserts into Google Sheets, and posts a weekly digest to Slack.",
+        "height": 170,
+        "width": 720,
+        "color": 6
+      },
+      "id": "note-crm",
+      "name": "Sticky Note — Lead Scoring & CRM",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1340, -210]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [1],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "trigger-weekly",
+      "name": "Weekly Monday 8:30AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 80]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-condition",
+              "name": "condition",
+              "value": "oncology",
+              "type": "string"
+            },
+            {
+              "id": "cfg-intervention",
+              "name": "intervention",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sponsor",
+              "name": "sponsor",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-location",
+              "name": "location",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-status",
+              "name": "status",
+              "value": "RECRUITING",
+              "type": "string"
+            },
+            {
+              "id": "cfg-industry-only",
+              "name": "industrySponsorsOnly",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-contacts-only",
+              "name": "contactsOnly",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-max",
+              "name": "maxResults",
+              "value": 50,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-params",
+      "name": "Set Pharma Search Parameters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~clinical-trials-pharma-leads-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"condition\": \"{{ $json.condition }}\",\n  \"intervention\": \"{{ $json.intervention }}\",\n  \"sponsor\": \"{{ $json.sponsor }}\",\n  \"location\": \"{{ $json.location }}\",\n  \"status\": \"{{ $json.status }}\",\n  \"industrySponsorsOnly\": {{ $json.industrySponsorsOnly }},\n  \"contactsOnly\": {{ $json.contactsOnly }},\n  \"maxResults\": {{ $json.maxResults }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-clinical-trials",
+      "name": "Fetch Industry Clinical Trials",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 80],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "nct_id",
+        "options": {}
+      },
+      "id": "dedupe-nct",
+      "name": "Deduplicate by NCT ID",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [920, 80]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-email",
+              "leftValue": "={{ $json.contact_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-phone",
+              "leftValue": "={{ $json.contact_phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "filter-contacts",
+      "name": "Filter Direct-Contact Leads",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1140, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\n\nreturn $input.all().map((item) => {\n  const r = item.json;\n  const phases = String(r.phases || '').toUpperCase();\n  const enrollment = Number(r.enrollment || 0);\n  const sites = Number(r.sites_count || 0);\n  const isLatePhase = phases.includes('PHASE2') || phases.includes('PHASE3') || phases.includes('PHASE 2') || phases.includes('PHASE 3');\n  const hasEmail = Boolean(r.contact_email);\n\n  const leadTier = (hasEmail && (isLatePhase || enrollment >= 100 || sites >= 5))\n    ? 'Tier A (High Value)'\n    : 'Tier B (Standard)';\n\n  return {\n    json: {\n      nct_id: String(r.nct_id || ''),\n      lead_tier: leadTier,\n      lead_sponsor: String(r.lead_sponsor || ''),\n      phases: String(r.phases || ''),\n      enrollment,\n      sites_count: sites,\n      conditions: String(r.conditions || ''),\n      interventions: String(r.interventions || ''),\n      contact_name: String(r.contact_name || ''),\n      contact_email: String(r.contact_email || ''),\n      contact_phone: String(r.contact_phone || ''),\n      principal_investigator: String(r.principal_investigator || ''),\n      countries: String(r.countries || ''),\n      brief_title: String(r.brief_title || '').slice(0, 240),\n      study_url: String(r.study_url || ''),\n      captured_at: today\n    }\n  };\n});"
+      },
+      "id": "code-score-leads",
+      "name": "Score Tier A/B Pharma Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 20]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "PharmaLeads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["nct_id"]
+        },
+        "options": {}
+      },
+      "id": "sheets-upsert-pharma",
+      "name": "Upsert Pharma Leads to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1620, 20],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst tierA = rows.filter((r) => String(r.lead_tier || '').startsWith('Tier A'));\nconst withEmail = rows.filter((r) => Boolean(r.contact_email)).length;\nconst totalPatients = rows.reduce((acc, r) => acc + Number(r.enrollment || 0), 0);\n\nconst topList = (tierA.length ? tierA : rows).slice(0, 5).map((r) => {\n  const contact = r.contact_email || r.contact_phone || 'No contact';\n  return `• *${r.lead_sponsor}* (${r.phases || 'Clinical'} · ${r.enrollment || 0} pts · ${r.sites_count || 0} sites) — ${contact} — <${r.study_url}|${r.nct_id}>`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🧬 *Weekly Pharma & Biotech Clinical Trials Leads*\\n• Trials synced to CRM: *${rows.length}* (*${tierA.length}* Tier A · *${withEmail}* with direct email)\\n• Combined target enrollment: *${totalPatients.toLocaleString('en-US')}* patients\\n\\n*Top 5 Industry Sponsors:*\\n${topList}`\n  }\n}];"
+      },
+      "id": "code-pharma-digest",
+      "name": "Build Weekly Pharma Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 20]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-pharma-notify",
+      "name": "Send Weekly Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2100, 20],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Weekly Monday 8:30AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Pharma Search Parameters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Pharma Search Parameters": {
+      "main": [
+        [
+          {
+            "node": "Fetch Industry Clinical Trials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Industry Clinical Trials": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate by NCT ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate by NCT ID": {
+      "main": [
+        [
+          {
+            "node": "Filter Direct-Contact Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Direct-Contact Leads": {
+      "main": [
+        [
+          {
+            "node": "Score Tier A/B Pharma Leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Score Tier A/B Pharma Leads": {
+      "main": [
+        [
+          {
+            "node": "Upsert Pharma Leads to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Pharma Leads to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build Weekly Pharma Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Weekly Pharma Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}

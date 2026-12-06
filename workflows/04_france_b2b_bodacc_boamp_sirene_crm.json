@@ -1,0 +1,536 @@
+{
+  "name": "Daily France B2B Buying Signals (BODACC Creations, M&A & BOAMP Public Tenders + INSEE SIRENE) to Google Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily France B2B Legal Buying Signals (BODACC + BOAMP + INSEE SIRENE) → CRM + Slack\n\nAutomatically capture high-intent **French B2B buying signals** every morning from **official French government open APIs** — **BODACC** (newly registered companies & acquisitions/M&A enriched with INSEE SIREN, French VAT `FR...`, executives/dirigeants, NAF code, RGE/Qualiopi labels, revenue & optional website/email/phone) + **BOAMP** (fresh French public procurement tenders with buyer contact & CPV codes) — deduplicate them, sync into **Google Sheets**, and alert **Slack**.\n\n### Ideal For\n- **French B2B outbound agencies, accountants, insurance brokers, telecom/IT providers, and GovTech consultancies** looking for a lightweight, zero-proxy API alternative to Pappers + BODACC + BOAMP.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Territory & Signals:** Open **Set France B2B Filters** to set `departmentsCsv` (e.g. `75,92,69,33` or empty for all France), `boampKeywords` (e.g. `informatique`, `cybersécurité`, `travaux`), `daysBack`, `enrichWithInsee`, and `enrichContacts` (`true` for optional website/email/phone/LinkedIn).\n3. **Connect Google Sheets & Slack:** Create a `FranceLeads` tab with headers: `record_id`, `signal_source`, `signal_type`, `company_name`, `siren`, `vat_number`, `city`, `department`, `naf_code`, `executives`, `revenue_eur`, `website`, `emails`, `phone`, `pappers_url`, `source_url`, `captured_at`.\n\n### Apify Actor Used (Official FR Open APIs, Zero-Proxy, 256 MB)\n- **Pappers, BODACC & BOAMP Scraper (France B2B):** https://apify.com/korbenus/france-b2b-leads-legal-signals\n\n*Typical cost: ~$0.15–$0.35 per daily run (Pay-Per-Event, zero proxy cost).*",
+        "height": 580,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-320, -360]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Dual French Legal Buying Signal Feed\n- **Top branch:** **BODACC** creations & acquisitions enriched with official **INSEE SIRENE** (SIREN, VAT, executives, revenue, Pappers URL) + optional contacts.\n- **Bottom branch:** **BOAMP** French public procurement tenders filtered by keyword & department.",
+        "height": 180,
+        "width": 560,
+        "color": 5
+      },
+      "id": "note-sources",
+      "name": "Sticky Note — BODACC & BOAMP",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [620, -260]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Merge, Deduplicate & Daily French B2B Alert\nUnifies BODACC & BOAMP leads into one CRM table, deduplicates by `record_id`, upserts into Google Sheets (`FranceLeads`), and sends a daily French B2B digest to Slack.",
+        "height": 170,
+        "width": 720,
+        "color": 6
+      },
+      "id": "note-crm",
+      "name": "Sticky Note — CRM & Slack Digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1320, -260]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "id": "trigger-daily",
+      "name": "Daily 8:15AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "param-depts",
+              "name": "departmentsCsv",
+              "value": "75,92,69",
+              "type": "string"
+            },
+            {
+              "id": "param-keywords",
+              "name": "boampKeywords",
+              "value": "informatique",
+              "type": "string"
+            },
+            {
+              "id": "param-days",
+              "name": "daysBack",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "param-insee",
+              "name": "enrichWithInsee",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "param-contacts",
+              "name": "enrichContacts",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "param-max",
+              "name": "maxResultsPerMode",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-params",
+      "name": "Set France B2B Filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~france-b2b-leads-legal-signals/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mode\": \"bodacc_signals\",\n  \"bodaccSignalTypes\": [\"creation\", \"vente\"],\n  \"departments\": \"{{ $json.departmentsCsv }}\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"enrichWithInsee\": {{ $json.enrichWithInsee }},\n  \"enrichContacts\": {{ $json.enrichContacts }},\n  \"activeOnly\": true,\n  \"maxResults\": {{ $json.maxResultsPerMode }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-bodacc",
+      "name": "Fetch BODACC Creations & M&A",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 0],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~france-b2b-leads-legal-signals/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mode\": \"boamp_tenders\",\n  \"departments\": \"{{ $json.departmentsCsv }}\",\n  \"keywords\": \"{{ $json.boampKeywords }}\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"maxResults\": {{ $json.maxResultsPerMode }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-boamp",
+      "name": "Fetch BOAMP Public Tenders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 240],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "merge-fr",
+      "name": "Merge BODACC & BOAMP Signals",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [980, 120]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fr-id",
+              "name": "record_id",
+              "value": "={{ $json.record_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-src",
+              "name": "signal_source",
+              "value": "={{ $json.source || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-type",
+              "name": "signal_type",
+              "value": "={{ $json.signal_type || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-company",
+              "name": "company_name",
+              "value": "={{ $json.company_name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-siren",
+              "name": "siren",
+              "value": "={{ $json.siren || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-vat",
+              "name": "vat_number",
+              "value": "={{ $json.vat_number || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-city",
+              "name": "city",
+              "value": "={{ $json.city || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-dept",
+              "name": "department",
+              "value": "={{ $json.department || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-naf",
+              "name": "naf_code",
+              "value": "={{ $json.naf_code || $json.cpv_codes || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-exec",
+              "name": "executives",
+              "value": "={{ $json.executives || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-rev",
+              "name": "revenue_eur",
+              "value": "={{ $json.revenue_eur ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-web",
+              "name": "website",
+              "value": "={{ $json.website || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-email",
+              "name": "emails",
+              "value": "={{ $json.emails || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-phone",
+              "name": "phone",
+              "value": "={{ $json.phone || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-pappers",
+              "name": "pappers_url",
+              "value": "={{ $json.pappers_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-url",
+              "name": "source_url",
+              "value": "={{ $json.source_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "fr-ts",
+              "name": "captured_at",
+              "value": "={{ $now.toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-fr",
+      "name": "Format Unified France B2B Schema",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1220, 120]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "record_id",
+        "options": {}
+      },
+      "id": "dedupe-fr",
+      "name": "Deduplicate by Record ID",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [1440, 120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-company",
+              "leftValue": "={{ $json.company_name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-fr",
+      "name": "Filter Named Companies",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1660, 120]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FranceLeads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["record_id"]
+        },
+        "options": {}
+      },
+      "id": "sheets-upsert-fr",
+      "name": "Upsert Leads to Google Sheets CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1900, 60],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst bodacc = rows.filter((r) => String(r.signal_source || '').toUpperCase().includes('BODACC')).length;\nconst boamp = rows.filter((r) => String(r.signal_source || '').toUpperCase().includes('BOAMP')).length;\nconst withContacts = rows.filter((r) => Boolean(r.emails || r.phone || r.website)).length;\n\nconst highlights = rows.slice(0, 5).map((r) => {\n  const info = r.emails || r.phone || r.website || (r.siren ? `SIREN ${r.siren}` : 'Official notice');\n  return `• *[${r.signal_type || r.signal_source}]* *${r.company_name}* (${r.city || r.department || 'FR'}) — ${info}`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🇫🇷 *Daily France B2B Signals (BODACC + BOAMP + SIRENE)*\\n• Leads synced: *${rows.length}* (${bodacc} BODACC · ${boamp} BOAMP tenders)\\n• With direct contact/website: *${withContacts}*\\n\\n*Top 5 highlights:*\\n${highlights}`\n  }\n}];"
+      },
+      "id": "code-fr-digest",
+      "name": "Build Daily France B2B Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2140, 60]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-fr-notify",
+      "name": "Send Daily Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2380, 60],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 8:15AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set France B2B Filters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set France B2B Filters": {
+      "main": [
+        [
+          {
+            "node": "Fetch BODACC Creations & M&A",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch BOAMP Public Tenders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch BODACC Creations & M&A": {
+      "main": [
+        [
+          {
+            "node": "Merge BODACC & BOAMP Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch BOAMP Public Tenders": {
+      "main": [
+        [
+          {
+            "node": "Merge BODACC & BOAMP Signals",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge BODACC & BOAMP Signals": {
+      "main": [
+        [
+          {
+            "node": "Format Unified France B2B Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Unified France B2B Schema": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate by Record ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate by Record ID": {
+      "main": [
+        [
+          {
+            "node": "Filter Named Companies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Named Companies": {
+      "main": [
+        [
+          {
+            "node": "Upsert Leads to Google Sheets CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Upsert Leads to Google Sheets CRM": {
+      "main": [
+        [
+          {
+            "node": "Build Daily France B2B Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily France B2B Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}

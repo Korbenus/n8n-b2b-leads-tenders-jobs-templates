@@ -1,0 +1,520 @@
+{
+  "name": "Daily France Hiring Signals with INSEE SIREN, VAT & Executives (WTTJ + HelloWork + France Travail) to Google Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily France Hiring Companies Radar + INSEE SIRENE B2B Enrichment → CRM + Slack\n\nTurn live French job postings into **qualified B2B accounts** every morning across **3 top French job platforms in parallel** (**Welcome to the Jungle**, **HelloWork**, and **France Travail**), automatically enriched with official **INSEE SIRENE** data (**SIREN**, **French VAT `FR...`**, **executives / dirigeants**, **headcount band**, **revenue EUR**, **RGE/Qualiopi labels**, and **Pappers URL**), deduplicated, synced to **Google Sheets**, and summarized in **Slack**.\n\n### Ideal For\n- **French recruiting agencies (cabinets de recrutement), ESN/IT staffing firms, and B2B sales teams** using active hiring as a top buying signal.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Role & Territory:** Open **Set Hiring Signal Filters** to configure `keywords` (`python`, `commercial`, `devops`, `comptable`), `city` (`Paris`, `Lyon`), `department` (`75`, `69`), `enrichCompanyInsee` (`true`), and `maxResultsPerBoard`.\n3. **Connect Google Sheets & Slack:** Create a `FranceHiring` tab with headers: `job_url`, `source`, `title`, `company_name`, `city`, `contract_type`, `salary_display`, `siren`, `vat_number`, `employee_band`, `executives`, `revenue_eur`, `pappers_url`, `captured_at`.\n\n### Apify Actors Used (Zero-Proxy, 256 MB, Built-in INSEE SIRENE)\n- **Welcome to the Jungle:** https://apify.com/korbenus/welcome-to-the-jungle-jobs-scraper\n- **HelloWork France:** https://apify.com/korbenus/hellowork-jobs-scraper\n- **France Travail:** https://apify.com/korbenus/france-travail-jobs-scraper\n\n*Typical cost: ~$0.15–$0.30 per daily run (Pay-Per-Event, zero proxy cost).*",
+        "height": 600,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-320, -380]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: 3-Board French Hiring + INSEE SIRENE Enrichment\nQueries **Welcome to the Jungle**, **HelloWork**, and **France Travail** in parallel with `enrichCompanyInsee: true` to attach official SIREN, VAT, executives & revenue to every hiring company.",
+        "height": 180,
+        "width": 560,
+        "color": 5
+      },
+      "id": "note-sources",
+      "name": "Sticky Note — 3 FR Job Boards",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [620, -300]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Unify, Deduplicate & Sync B2B Hiring CRM\nNormalizes all 3 sources into one French B2B hiring schema, merges & deduplicates by `job_url`, upserts into Google Sheets (`FranceHiring`), and posts a daily Slack digest highlighting enriched accounts.",
+        "height": 170,
+        "width": 720,
+        "color": 6
+      },
+      "id": "note-crm",
+      "name": "Sticky Note — CRM & Slack Digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1320, -300]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 45
+            }
+          ]
+        }
+      },
+      "id": "trigger-daily",
+      "name": "Daily 8:45AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 140]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "param-kw",
+              "name": "keywords",
+              "value": "python",
+              "type": "string"
+            },
+            {
+              "id": "param-city",
+              "name": "city",
+              "value": "Paris",
+              "type": "string"
+            },
+            {
+              "id": "param-dept",
+              "name": "department",
+              "value": "75",
+              "type": "string"
+            },
+            {
+              "id": "param-insee",
+              "name": "enrichCompanyInsee",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "param-max",
+              "name": "maxResultsPerBoard",
+              "value": 20,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-params",
+      "name": "Set Hiring Signal Filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~welcome-to-the-jungle-jobs-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"{{ $json.keywords }}\",\n  \"language\": \"fr\",\n  \"country\": \"FR\",\n  \"fetchFullDetails\": true,\n  \"enrichCompanyInsee\": {{ $json.enrichCompanyInsee }},\n  \"maxResults\": {{ $json.maxResultsPerBoard }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-wttj",
+      "name": "Fetch WTTJ France Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, -80],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~hellowork-jobs-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"keywords\": \"{{ $json.keywords }}\",\n  \"location\": \"{{ $json.city }}\",\n  \"dateFilter\": \"w\",\n  \"fetchJobDetails\": true,\n  \"enrichCompanyInsee\": {{ $json.enrichCompanyInsee }},\n  \"maxResults\": {{ $json.maxResultsPerBoard }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-hw",
+      "name": "Fetch HelloWork France Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 140],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~france-travail-jobs-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"keywords\": \"{{ $json.keywords }}\",\n  \"department\": \"{{ $json.department }}\",\n  \"daysBack\": 7,\n  \"enrichCompanyInsee\": {{ $json.enrichCompanyInsee }},\n  \"maxResults\": {{ $json.maxResultsPerBoard }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-ft",
+      "name": "Fetch France Travail Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 360],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "w-url", "name": "job_url", "value": "={{ $json.job_url || '' }}", "type": "string" },
+            { "id": "w-src", "name": "source", "value": "Welcome to the Jungle", "type": "string" },
+            { "id": "w-title", "name": "title", "value": "={{ $json.title || '' }}", "type": "string" },
+            { "id": "w-comp", "name": "company_name", "value": "={{ $json.company_name || '' }}", "type": "string" },
+            { "id": "w-city", "name": "city", "value": "={{ $json.city || '' }}", "type": "string" },
+            { "id": "w-ct", "name": "contract_type", "value": "={{ $json.contract_type || '' }}", "type": "string" },
+            { "id": "w-sal", "name": "salary_display", "value": "={{ ($json.salary_min || $json.salary_max) ? (($json.salary_min || '?') + ' - ' + ($json.salary_max || '?') + ' EUR') : '' }}", "type": "string" },
+            { "id": "w-siren", "name": "siren", "value": "={{ $json.siren || '' }}", "type": "string" },
+            { "id": "w-vat", "name": "vat_number", "value": "={{ $json.vat_number || '' }}", "type": "string" },
+            { "id": "w-emp", "name": "employee_band", "value": "={{ $json.employee_band || '' }}", "type": "string" },
+            { "id": "w-exec", "name": "executives", "value": "={{ $json.executives || '' }}", "type": "string" },
+            { "id": "w-rev", "name": "revenue_eur", "value": "={{ $json.revenue_eur ?? '' }}", "type": "string" },
+            { "id": "w-pap", "name": "pappers_url", "value": "={{ $json.pappers_url || '' }}", "type": "string" },
+            { "id": "w-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-wttj",
+      "name": "Normalize WTTJ Leads",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, -80]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "h-url", "name": "job_url", "value": "={{ $json.job_url || '' }}", "type": "string" },
+            { "id": "h-src", "name": "source", "value": "HelloWork", "type": "string" },
+            { "id": "h-title", "name": "title", "value": "={{ $json.title || '' }}", "type": "string" },
+            { "id": "h-comp", "name": "company_name", "value": "={{ $json.company_name || '' }}", "type": "string" },
+            { "id": "h-city", "name": "city", "value": "={{ $json.city || '' }}", "type": "string" },
+            { "id": "h-ct", "name": "contract_type", "value": "={{ $json.contract_type || '' }}", "type": "string" },
+            { "id": "h-sal", "name": "salary_display", "value": "={{ $json.salary_text || (($json.salary_min || $json.salary_max) ? (($json.salary_min || '?') + ' - ' + ($json.salary_max || '?') + ' EUR') : '') }}", "type": "string" },
+            { "id": "h-siren", "name": "siren", "value": "={{ $json.siren || '' }}", "type": "string" },
+            { "id": "h-vat", "name": "vat_number", "value": "={{ $json.vat_number || '' }}", "type": "string" },
+            { "id": "h-emp", "name": "employee_band", "value": "={{ $json.employee_band || '' }}", "type": "string" },
+            { "id": "h-exec", "name": "executives", "value": "={{ $json.executives || '' }}", "type": "string" },
+            { "id": "h-rev", "name": "revenue_eur", "value": "={{ $json.revenue_eur ?? '' }}", "type": "string" },
+            { "id": "h-pap", "name": "pappers_url", "value": "={{ $json.pappers_url || '' }}", "type": "string" },
+            { "id": "h-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-hw",
+      "name": "Normalize HelloWork Leads",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 140]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "f-url", "name": "job_url", "value": "={{ $json.job_url || '' }}", "type": "string" },
+            { "id": "f-src", "name": "source", "value": "France Travail", "type": "string" },
+            { "id": "f-title", "name": "title", "value": "={{ $json.title || '' }}", "type": "string" },
+            { "id": "f-comp", "name": "company_name", "value": "={{ $json.company_name || '' }}", "type": "string" },
+            { "id": "f-city", "name": "city", "value": "={{ $json.city || $json.location_raw || '' }}", "type": "string" },
+            { "id": "f-ct", "name": "contract_type", "value": "={{ $json.contract_type || '' }}", "type": "string" },
+            { "id": "f-sal", "name": "salary_display", "value": "", "type": "string" },
+            { "id": "f-siren", "name": "siren", "value": "={{ $json.siren || '' }}", "type": "string" },
+            { "id": "f-vat", "name": "vat_number", "value": "={{ $json.vat_number || '' }}", "type": "string" },
+            { "id": "f-emp", "name": "employee_band", "value": "={{ $json.employee_band || '' }}", "type": "string" },
+            { "id": "f-exec", "name": "executives", "value": "={{ $json.executives || '' }}", "type": "string" },
+            { "id": "f-rev", "name": "revenue_eur", "value": "={{ $json.revenue_eur ?? '' }}", "type": "string" },
+            { "id": "f-pap", "name": "pappers_url", "value": "={{ $json.pappers_url || '' }}", "type": "string" },
+            { "id": "f-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-ft",
+      "name": "Normalize France Travail Leads",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 360]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "id": "merge-all-fr",
+      "name": "Merge 3 French Job Boards",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1220, 140]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "job_url",
+        "options": {}
+      },
+      "id": "dedupe-jobs",
+      "name": "Deduplicate by Job URL",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [1440, 140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-url",
+              "leftValue": "={{ $json.job_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-comp",
+              "leftValue": "={{ $json.company_name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-valid",
+      "name": "Filter Named Hiring Companies",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1660, 140]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FranceHiring",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["job_url"]
+        },
+        "options": {}
+      },
+      "id": "sheets-upsert",
+      "name": "Upsert Hiring Leads to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1900, 80],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst enriched = rows.filter((r) => Boolean(r.siren)).length;\nconst byBoard = {};\nfor (const r of rows) {\n  byBoard[r.source] = (byBoard[r.source] || 0) + 1;\n}\nconst boardLine = Object.entries(byBoard).map(([k, v]) => `${k}: ${v}`).join(' · ');\n\nconst top5 = (rows.filter((r) => Boolean(r.siren)).length >= 3 ? rows.filter((r) => Boolean(r.siren)) : rows)\n  .slice(0, 5)\n  .map((r) => {\n    const meta = r.siren ? `SIREN ${r.siren}${r.executives ? ' · ' + r.executives.split('|')[0].trim() : ''}` : r.source;\n    return `• *${r.company_name}* hiring *${r.title}* (${r.city || 'FR'} · ${meta}) — <${r.job_url}|Offer>`;\n  })\n  .join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🎯 *Daily France Hiring Signals + INSEE SIRENE*\\n• Roles synced: *${rows.length}* (*${enriched}* enriched with SIREN/VAT/Executives)\\n• Boards: ${boardLine}\\n\\n*Top 5 hiring accounts:*\\n${top5}`\n  }\n}];"
+      },
+      "id": "code-digest",
+      "name": "Build Daily Hiring Signals Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2140, 80]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-notify",
+      "name": "Send Daily Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2380, 80],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 8:45AM Trigger": {
+      "main": [
+        [
+          { "node": "Set Hiring Signal Filters", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Set Hiring Signal Filters": {
+      "main": [
+        [
+          { "node": "Fetch WTTJ France Jobs", "type": "main", "index": 0 },
+          { "node": "Fetch HelloWork France Jobs", "type": "main", "index": 0 },
+          { "node": "Fetch France Travail Jobs", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch WTTJ France Jobs": {
+      "main": [
+        [
+          { "node": "Normalize WTTJ Leads", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch HelloWork France Jobs": {
+      "main": [
+        [
+          { "node": "Normalize HelloWork Leads", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch France Travail Jobs": {
+      "main": [
+        [
+          { "node": "Normalize France Travail Leads", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Normalize WTTJ Leads": {
+      "main": [
+        [
+          { "node": "Merge 3 French Job Boards", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Normalize HelloWork Leads": {
+      "main": [
+        [
+          { "node": "Merge 3 French Job Boards", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Normalize France Travail Leads": {
+      "main": [
+        [
+          { "node": "Merge 3 French Job Boards", "type": "main", "index": 2 }
+        ]
+      ]
+    },
+    "Merge 3 French Job Boards": {
+      "main": [
+        [
+          { "node": "Deduplicate by Job URL", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Deduplicate by Job URL": {
+      "main": [
+        [
+          { "node": "Filter Named Hiring Companies", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Filter Named Hiring Companies": {
+      "main": [
+        [
+          { "node": "Upsert Hiring Leads to Google Sheets", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Upsert Hiring Leads to Google Sheets": {
+      "main": [
+        [
+          { "node": "Build Daily Hiring Signals Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Build Daily Hiring Signals Digest": {
+      "main": [
+        [
+          { "node": "Send Daily Digest to Slack", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}

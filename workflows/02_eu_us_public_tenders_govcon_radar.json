@@ -1,0 +1,630 @@
+{
+  "name": "Daily EU TED & US Federal Contracts Radar (USAspending + EU TED) to Google Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily EU Public Tenders & US Federal Contracts Radar → CRM + Slack\n\nAutomatically monitor **open European Union public procurement tenders** across 27 countries (**official EU TED API v3** with buyer emails & deadlines) alongside **newly awarded US Federal Government contracts** (**official USAspending.gov API v2** with exact `$` award values & optional winning-contractor contacts for subcontracting outreach).\n\n### Ideal For\n- **B2B IT consultancies, SaaS & cloud vendors, engineering firms, and GovCon subcontractors** hunting high-value public contracts in Europe & the United States.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Sector & Filters:** Open **Set Procurement Filters** to adjust `keywords` (e.g. `cybersecurity`, `software`, `cloud`, `construction`), `euBuyerCountries` (ISO-3 CSV like `FRA,DEU,ESP` or empty for all 27 EU countries), `usMinAwardUsd`, `usStateCode`, and `usEnrichContacts` (`true` to discover winning contractor website, email & LinkedIn).\n3. **Connect Google Sheets & Slack:** Create a `Tenders` tab with headers: `record_id`, `region_source`, `title_or_scope`, `buyer_or_agency`, `winner_or_country`, `value_display`, `sector_code`, `deadline_or_end_date`, `website`, `contact_emails`, `linkedin_url`, `source_url`, `captured_at`.\n\n### Apify Actors Used (Official Gov APIs, Zero-Proxy, 256 MB)\n- **EU TED Public Tenders (27 EU Countries):** https://apify.com/korbenus/eu-ted-public-tenders-scraper\n- **US Federal Contracts (USAspending.gov):** https://apify.com/korbenus/us-federal-contracts-usaspending-scraper\n\n*Typical cost: ~$0.15–$0.35 per daily run (Pay-Per-Event, zero proxy cost).*",
+        "height": 580,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-320, -360]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Dual Transatlantic Gov Procurement Feed\n- **Top branch:** Open **EU TED** tenders across 27 European countries (CPV codes, estimated EUR value, submission deadline & buyer email).\n- **Bottom branch:** Newly awarded **US Federal Contracts** from USAspending.gov (exact USD value, agency, NAICS, winning contractor + optional website/email/LinkedIn).",
+        "height": 190,
+        "width": 560,
+        "color": 5
+      },
+      "id": "note-sources",
+      "name": "Sticky Note — EU & US Sources",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [620, -270]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Unify, Deduplicate & Daily Alert\nNormalizes EU tenders and US federal awards into one CRM schema, deduplicates by official publication/award ID, upserts into Google Sheets, and posts a daily Slack digest.",
+        "height": 170,
+        "width": 720,
+        "color": 6
+      },
+      "id": "note-crm",
+      "name": "Sticky Note — CRM & Slack Digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1320, -260]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "trigger-daily",
+      "name": "Daily 8AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "param-keywords",
+              "name": "keywords",
+              "value": "cybersecurity",
+              "type": "string"
+            },
+            {
+              "id": "param-days",
+              "name": "daysBack",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "param-eu-countries",
+              "name": "euBuyerCountriesCsv",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "param-us-min",
+              "name": "usMinAwardUsd",
+              "value": 250000,
+              "type": "number"
+            },
+            {
+              "id": "param-us-state",
+              "name": "usStateCode",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "param-us-enrich",
+              "name": "usEnrichContacts",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "param-max",
+              "name": "maxResultsPerSource",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-params",
+      "name": "Set Procurement Filters",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~eu-ted-public-tenders-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"keywords\": \"{{ $json.keywords }}\",\n  \"buyerCountries\": \"{{ $json.euBuyerCountriesCsv }}\",\n  \"noticeType\": \"cn-standard\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"preferredLanguage\": \"eng\",\n  \"scope\": \"ACTIVE\",\n  \"maxResults\": {{ $json.maxResultsPerSource }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-eu-ted",
+      "name": "Fetch EU TED Open Tenders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 0],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/korbenus~us-federal-contracts-usaspending-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"keywords\": \"{{ $json.keywords }}\",\n  \"awardCategory\": \"contracts\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"minAwardUsd\": {{ $json.usMinAwardUsd }},\n  \"stateCode\": \"{{ $json.usStateCode }}\",\n  \"enrichContacts\": {{ $json.usEnrichContacts }},\n  \"maxResults\": {{ $json.maxResultsPerSource }}\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-us-federal",
+      "name": "Fetch US Federal Contracts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 240],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
+          "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eu-id",
+              "name": "record_id",
+              "value": "={{ 'EU-' + ($json.publication_number || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-src",
+              "name": "region_source",
+              "value": "EU TED Open Tender",
+              "type": "string"
+            },
+            {
+              "id": "eu-title",
+              "name": "title_or_scope",
+              "value": "={{ $json.title || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-buyer",
+              "name": "buyer_or_agency",
+              "value": "={{ $json.buyer_name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-loc",
+              "name": "winner_or_country",
+              "value": "={{ [$json.buyer_city, $json.buyer_country].filter(Boolean).join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-val",
+              "name": "value_display",
+              "value": "={{ $json.estimated_value ? (Number($json.estimated_value).toLocaleString('en-US') + ' ' + ($json.estimated_currency || 'EUR')) : 'Not disclosed' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-code",
+              "name": "sector_code",
+              "value": "={{ $json.cpv_codes ? ('CPV ' + $json.cpv_codes) : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-dead",
+              "name": "deadline_or_end_date",
+              "value": "={{ $json.submission_deadline || $json.publication_date || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-web",
+              "name": "website",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "eu-email",
+              "name": "contact_emails",
+              "value": "={{ $json.buyer_email || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-li",
+              "name": "linkedin_url",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "eu-url",
+              "name": "source_url",
+              "value": "={{ $json.ted_html_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "eu-ts",
+              "name": "captured_at",
+              "value": "={{ $now.toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-eu",
+      "name": "Normalize EU TED Tenders",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "us-id",
+              "name": "record_id",
+              "value": "={{ 'US-' + ($json.award_id || $json.generated_internal_id || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "us-src",
+              "name": "region_source",
+              "value": "US Federal Contract Award",
+              "type": "string"
+            },
+            {
+              "id": "us-title",
+              "name": "title_or_scope",
+              "value": "={{ ($json.description || 'Federal Award').slice(0, 220) }}",
+              "type": "string"
+            },
+            {
+              "id": "us-buyer",
+              "name": "buyer_or_agency",
+              "value": "={{ [$json.awarding_agency, $json.awarding_sub_agency].filter(Boolean).join(' — ') }}",
+              "type": "string"
+            },
+            {
+              "id": "us-winner",
+              "name": "winner_or_country",
+              "value": "={{ ($json.recipient_name || '') + ($json.state ? (' (' + $json.state + ', USA)') : ' (USA)') }}",
+              "type": "string"
+            },
+            {
+              "id": "us-val",
+              "name": "value_display",
+              "value": "={{ $json.award_amount_usd ? ('$' + Number($json.award_amount_usd).toLocaleString('en-US')) : 'Not disclosed' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-code",
+              "name": "sector_code",
+              "value": "={{ $json.naics_code ? ('NAICS ' + $json.naics_code) : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-end",
+              "name": "deadline_or_end_date",
+              "value": "={{ $json.end_date || $json.start_date || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-web",
+              "name": "website",
+              "value": "={{ $json.website || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-email",
+              "name": "contact_emails",
+              "value": "={{ $json.emails || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-li",
+              "name": "linkedin_url",
+              "value": "={{ $json.linkedin_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-url",
+              "name": "source_url",
+              "value": "={{ $json.usaspending_url || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "us-ts",
+              "name": "captured_at",
+              "value": "={{ $now.toISODate() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-us",
+      "name": "Normalize US Federal Contracts",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 240]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "merge-tenders",
+      "name": "Merge EU & US Procurement",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1220, 120]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "record_id",
+        "options": {}
+      },
+      "id": "dedupe-tenders",
+      "name": "Deduplicate by Official ID",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [1440, 120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-id",
+              "leftValue": "={{ $json.record_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-url",
+              "leftValue": "={{ $json.source_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-valid",
+      "name": "Filter Valid Notices",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1660, 120]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tenders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["record_id"]
+        },
+        "options": {}
+      },
+      "id": "sheets-upsert",
+      "name": "Upsert Opportunities to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1900, 60],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst euCount = rows.filter((r) => (r.region_source || '').includes('EU TED')).length;\nconst usCount = rows.filter((r) => (r.region_source || '').includes('US Federal')).length;\nconst withContacts = rows.filter((r) => Boolean(r.contact_emails || r.website || r.linkedin_url)).length;\n\nconst highlights = rows.slice(0, 5).map((r) => {\n  const contact = r.contact_emails || r.website || r.linkedin_url || 'Official portal';\n  const scope = String(r.title_or_scope || '').replace(/\\s+/g, ' ').slice(0, 100);\n  return `• *[${r.region_source}]* ${r.winner_or_country} — *${r.value_display}* | ${scope} (${contact}) — <${r.source_url}|View>`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🏛️ *Daily EU Tenders & US Federal Contracts Radar*\\n• Opportunities synced: *${rows.length}* (${euCount} EU TED Open Tenders · ${usCount} US Federal Awards)\\n• With direct contact/website: *${withContacts}*\\n\\n*Top 5 highlights:*\\n${highlights}`\n  }\n}];"
+      },
+      "id": "code-digest",
+      "name": "Build Daily GovCon Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2140, 60]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-notify",
+      "name": "Send Daily Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2380, 60],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 8AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Procurement Filters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Procurement Filters": {
+      "main": [
+        [
+          {
+            "node": "Fetch EU TED Open Tenders",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch US Federal Contracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch EU TED Open Tenders": {
+      "main": [
+        [
+          {
+            "node": "Normalize EU TED Tenders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch US Federal Contracts": {
+      "main": [
+        [
+          {
+            "node": "Normalize US Federal Contracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize EU TED Tenders": {
+      "main": [
+        [
+          {
+            "node": "Merge EU & US Procurement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize US Federal Contracts": {
+      "main": [
+        [
+          {
+            "node": "Merge EU & US Procurement",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge EU & US Procurement": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate by Official ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate by Official ID": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Notices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Notices": {
+      "main": [
+        [
+          {
+            "node": "Upsert Opportunities to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Upsert Opportunities to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build Daily GovCon Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily GovCon Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}
