@@ -1,10 +1,10 @@
 {
-  "name": "Daily EU TED & US Federal Contracts Radar (USAspending + EU TED) to Google Sheets & Slack",
+  "name": "AI EU TED & US Federal Contracts Qualifier with Stateful Deduplication, Gmail Drafts & Slack Routing",
   "nodes": [
     {
       "parameters": {
-        "content": "## Daily EU Public Tenders & US Federal Contracts Radar → CRM + Slack\n\nAutomatically monitor **open European Union public procurement tenders** across 27 countries (**official EU TED API v3** with buyer emails & deadlines) alongside **newly awarded US Federal Government contracts** (**official USAspending.gov API v2** with exact `$` award values & optional winning-contractor contacts for subcontracting outreach).\n\n### Ideal For\n- **B2B IT consultancies, SaaS & cloud vendors, engineering firms, and GovCon subcontractors** hunting high-value public contracts in Europe & the United States.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Sector & Filters:** Open **Set Procurement Filters** to adjust `keywords` (e.g. `cybersecurity`, `software`, `cloud`, `construction`), `euBuyerCountries` (ISO-3 CSV like `FRA,DEU,ESP` or empty for all 27 EU countries), `usMinAwardUsd`, `usStateCode`, and `usEnrichContacts` (`true` to discover winning contractor website, email & LinkedIn).\n3. **Connect Google Sheets & Slack:** Create a `Tenders` tab with headers: `record_id`, `region_source`, `title_or_scope`, `buyer_or_agency`, `winner_or_country`, `value_display`, `sector_code`, `deadline_or_end_date`, `website`, `contact_emails`, `linkedin_url`, `source_url`, `captured_at`.\n\n### Apify Actors Used (Official Gov APIs, Zero-Proxy, 256 MB)\n- **EU TED Public Tenders (27 EU Countries):** https://apify.com/korbenus/eu-ted-public-tenders-scraper\n- **US Federal Contracts (USAspending.gov):** https://apify.com/korbenus/us-federal-contracts-usaspending-scraper\n\n*Typical cost: ~$0.15–$0.35 per daily run (Pay-Per-Event, zero proxy cost).*",
-        "height": 580,
+        "content": "## AI Public Tenders & GovCon Qualifier (EU TED + USAspending → CRM, Gmail Drafts & Slack)\n\nAutomatically discover **open European Union tenders** (27 EU countries, official **EU TED API v3**) and **newly awarded US Federal contracts** (official **USAspending.gov API v2** + optional winning-contractor emails/LinkedIn), **deduplicate statefully** against your existing Google Sheet so you **only pay LLM tokens on truly new opportunities**, score every opportunity `0–100` against your custom **ICP**, and route them into 3 tiers:\n- **🔥 Hot (`score >= 80`):** Logged to Google Sheets + **ready-to-send Gmail outreach draft** + **instant Slack alert**.\n- **🌤️ Warm (`50–79`):** Logged to Google Sheets + **single consolidated daily Slack digest**.\n- **🗑️ Skip (`< 50`):** Cleanly discarded to keep your CRM noise-free.\n\n### Quick Setup (4 Minutes)\n1. **Apify API Token (Free tier works, 256 MB zero-proxy):** Create an **HTTP Header Auth** credential (`Name`: `Authorization`, `Value`: `Bearer YOUR_APIFY_API_TOKEN`).\n2. **OpenAI API Key:** Connect your OpenAI credential to **OpenAI Chat Model (`gpt-4o-mini`)** (or swap in Gemini/Claude).\n3. **Google Sheets, Gmail & Slack OAuth2:** Create a `Tenders` tab with headers: `record_id`, `fit_score`, `priority_tier`, `region_source`, `title_or_scope`, `buyer_or_agency`, `winner_or_country`, `value_display`, `sector_code`, `deadline_or_end_date`, `executive_summary`, `pitch_angle`, `website`, `contact_emails`, `linkedin_url`, `source_url`, `captured_at`.\n4. **Customize Your ICP:** Open **Set Procurement & ICP Config** to define your agency's `companyIcp`, target `keywords`, EU countries, and US minimum contract value.\n\n### Apify Actors Used\n- **EU TED Public Tenders (27 EU):** https://apify.com/korbenus/eu-ted-public-tenders-scraper\n- **US Federal Contracts (USAspending):** https://apify.com/korbenus/us-federal-contracts-usaspending-scraper",
+        "height": 640,
         "width": 470,
         "color": 4
       },
@@ -12,33 +12,59 @@
       "name": "Sticky Note — Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-320, -360]
+      "position": [-360, -340]
     },
     {
       "parameters": {
-        "content": "### Step 1: Dual Transatlantic Gov Procurement Feed\n- **Top branch:** Open **EU TED** tenders across 27 European countries (CPV codes, estimated EUR value, submission deadline & buyer email).\n- **Bottom branch:** Newly awarded **US Federal Contracts** from USAspending.gov (exact USD value, agency, NAICS, winning contractor + optional website/email/LinkedIn).",
-        "height": 190,
-        "width": 560,
+        "content": "### Phase 1: Parallel Transatlantic Extraction\nFetches open **EU TED** tenders (27 countries) and newly awarded **US Federal contracts** in parallel via zero-proxy `256 MB` Apify Actors, then normalizes both into one unified procurement schema.",
+        "height": 170,
+        "width": 580,
         "color": 5
       },
-      "id": "note-sources",
-      "name": "Sticky Note — EU & US Sources",
+      "id": "note-phase1",
+      "name": "Sticky Note — Phase 1: Extraction",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [620, -270]
+      "position": [620, -290]
     },
     {
       "parameters": {
-        "content": "### Step 2: Unify, Deduplicate & Daily Alert\nNormalizes EU tenders and US federal awards into one CRM schema, deduplicates by official publication/award ID, upserts into Google Sheets, and posts a daily Slack digest.",
+        "content": "### Phase 2: Stateful CRM Deduplication\nReads already-tracked `record_id` rows from your Google Sheet (`alwaysOutputData: true` handles empty sheets safely) and uses **Compare Datasets** (`In A only`) so only brand-new opportunities reach the LLM.",
         "height": 170,
-        "width": 720,
-        "color": 6
+        "width": 620,
+        "color": 3
       },
-      "id": "note-crm",
-      "name": "Sticky Note — CRM & Slack Digest",
+      "id": "note-phase2",
+      "name": "Sticky Note — Phase 2: Deduplication",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [1320, -260]
+      "position": [1260, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 3: AI ICP Fit Scoring & Email Drafting\nEvaluates each new opportunity against your `companyIcp` with **Structured Output JSON** (`fit_score` 0–100, `executive_summary`, `pitch_angle`, `email_subject`, `email_draft`), then merges AI results with the original CRM fields.",
+        "height": 170,
+        "width": 640,
+        "color": 6
+      },
+      "id": "note-phase3",
+      "name": "Sticky Note — Phase 3: AI Qualification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1940, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 4: 3-Way Priority Routing\n- **Hot (`>= 80`):** Upserts to CRM, creates a personalized **Gmail Draft** (if email exists), and fires an **instant Slack alert**.\n- **Warm (`50–79`):** Upserts to CRM and sends a single consolidated **daily Slack digest**.\n- **Skip (`< 50`):** Discarded via NoOp.",
+        "height": 190,
+        "width": 860,
+        "color": 7
+      },
+      "id": "note-phase4",
+      "name": "Sticky Note — Phase 4: Routing & Actions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2640, -310]
     },
     {
       "parameters": {
@@ -57,63 +83,69 @@
       "name": "Daily 8AM Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [220, 120]
+      "position": [180, 120]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "param-keywords",
+              "id": "cfg-keywords",
               "name": "keywords",
               "value": "cybersecurity",
               "type": "string"
             },
             {
-              "id": "param-days",
+              "id": "cfg-days",
               "name": "daysBack",
               "value": 7,
               "type": "number"
             },
             {
-              "id": "param-eu-countries",
+              "id": "cfg-eu-countries",
               "name": "euBuyerCountriesCsv",
               "value": "",
               "type": "string"
             },
             {
-              "id": "param-us-min",
+              "id": "cfg-us-min",
               "name": "usMinAwardUsd",
               "value": 250000,
               "type": "number"
             },
             {
-              "id": "param-us-state",
+              "id": "cfg-us-state",
               "name": "usStateCode",
               "value": "",
               "type": "string"
             },
             {
-              "id": "param-us-enrich",
+              "id": "cfg-us-enrich",
               "name": "usEnrichContacts",
               "value": true,
               "type": "boolean"
             },
             {
-              "id": "param-max",
+              "id": "cfg-max",
               "name": "maxResultsPerSource",
-              "value": 25,
+              "value": 15,
               "type": "number"
+            },
+            {
+              "id": "cfg-icp",
+              "name": "companyIcp",
+              "value": "B2B cloud security & DevSecOps consultancy delivering SOC2/ISO27001 compliance, zero-trust architecture, penetration testing, and cloud migration for public agencies and prime GovCon contractors (ideal deal size $100K+).",
+              "type": "string"
             }
           ]
         },
         "options": {}
       },
-      "id": "set-params",
-      "name": "Set Procurement Filters",
+      "id": "set-config",
+      "name": "Set Procurement & ICP Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [440, 120]
+      "position": [400, 120]
     },
     {
       "parameters": {
@@ -141,7 +173,7 @@
       "name": "Fetch EU TED Open Tenders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [700, 0],
+      "position": [660, -40],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
@@ -175,7 +207,7 @@
       "name": "Fetch US Federal Contracts",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [700, 240],
+      "position": [660, 180],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
@@ -185,86 +217,49 @@
     },
     {
       "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tenders",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-existing",
+      "name": "Read Existing Sheet Records",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1160, 340],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
-            {
-              "id": "eu-id",
-              "name": "record_id",
-              "value": "={{ 'EU-' + ($json.publication_number || '') }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-src",
-              "name": "region_source",
-              "value": "EU TED Open Tender",
-              "type": "string"
-            },
-            {
-              "id": "eu-title",
-              "name": "title_or_scope",
-              "value": "={{ $json.title || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-buyer",
-              "name": "buyer_or_agency",
-              "value": "={{ $json.buyer_name || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-loc",
-              "name": "winner_or_country",
-              "value": "={{ [$json.buyer_city, $json.buyer_country].filter(Boolean).join(', ') }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-val",
-              "name": "value_display",
-              "value": "={{ $json.estimated_value ? (Number($json.estimated_value).toLocaleString('en-US') + ' ' + ($json.estimated_currency || 'EUR')) : 'Not disclosed' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-code",
-              "name": "sector_code",
-              "value": "={{ $json.cpv_codes ? ('CPV ' + $json.cpv_codes) : '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-dead",
-              "name": "deadline_or_end_date",
-              "value": "={{ $json.submission_deadline || $json.publication_date || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-web",
-              "name": "website",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "eu-email",
-              "name": "contact_emails",
-              "value": "={{ $json.buyer_email || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-li",
-              "name": "linkedin_url",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "eu-url",
-              "name": "source_url",
-              "value": "={{ $json.ted_html_url || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "eu-ts",
-              "name": "captured_at",
-              "value": "={{ $now.toISODate() }}",
-              "type": "string"
-            }
+            { "id": "eu-id", "name": "record_id", "value": "={{ 'EU-' + ($json.publication_number || '') }}", "type": "string" },
+            { "id": "eu-src", "name": "region_source", "value": "EU TED Open Tender", "type": "string" },
+            { "id": "eu-title", "name": "title_or_scope", "value": "={{ $json.title || '' }}", "type": "string" },
+            { "id": "eu-buyer", "name": "buyer_or_agency", "value": "={{ $json.buyer_name || '' }}", "type": "string" },
+            { "id": "eu-loc", "name": "winner_or_country", "value": "={{ [$json.buyer_city, $json.buyer_country].filter(Boolean).join(', ') }}", "type": "string" },
+            { "id": "eu-val", "name": "value_display", "value": "={{ $json.estimated_value ? (Number($json.estimated_value).toLocaleString('en-US') + ' ' + ($json.estimated_currency || 'EUR')) : 'Not disclosed' }}", "type": "string" },
+            { "id": "eu-code", "name": "sector_code", "value": "={{ $json.cpv_codes ? ('CPV ' + $json.cpv_codes) : '' }}", "type": "string" },
+            { "id": "eu-dead", "name": "deadline_or_end_date", "value": "={{ $json.submission_deadline || $json.publication_date || '' }}", "type": "string" },
+            { "id": "eu-web", "name": "website", "value": "", "type": "string" },
+            { "id": "eu-email", "name": "contact_emails", "value": "={{ $json.buyer_email || '' }}", "type": "string" },
+            { "id": "eu-li", "name": "linkedin_url", "value": "", "type": "string" },
+            { "id": "eu-url", "name": "source_url", "value": "={{ $json.ted_html_url || '' }}", "type": "string" },
+            { "id": "eu-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
           ]
         },
         "options": {}
@@ -273,90 +268,25 @@
       "name": "Normalize EU TED Tenders",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [960, 0]
+      "position": [920, -40]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            {
-              "id": "us-id",
-              "name": "record_id",
-              "value": "={{ 'US-' + ($json.award_id || $json.generated_internal_id || '') }}",
-              "type": "string"
-            },
-            {
-              "id": "us-src",
-              "name": "region_source",
-              "value": "US Federal Contract Award",
-              "type": "string"
-            },
-            {
-              "id": "us-title",
-              "name": "title_or_scope",
-              "value": "={{ ($json.description || 'Federal Award').slice(0, 220) }}",
-              "type": "string"
-            },
-            {
-              "id": "us-buyer",
-              "name": "buyer_or_agency",
-              "value": "={{ [$json.awarding_agency, $json.awarding_sub_agency].filter(Boolean).join(' — ') }}",
-              "type": "string"
-            },
-            {
-              "id": "us-winner",
-              "name": "winner_or_country",
-              "value": "={{ ($json.recipient_name || '') + ($json.state ? (' (' + $json.state + ', USA)') : ' (USA)') }}",
-              "type": "string"
-            },
-            {
-              "id": "us-val",
-              "name": "value_display",
-              "value": "={{ $json.award_amount_usd ? ('$' + Number($json.award_amount_usd).toLocaleString('en-US')) : 'Not disclosed' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-code",
-              "name": "sector_code",
-              "value": "={{ $json.naics_code ? ('NAICS ' + $json.naics_code) : '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-end",
-              "name": "deadline_or_end_date",
-              "value": "={{ $json.end_date || $json.start_date || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-web",
-              "name": "website",
-              "value": "={{ $json.website || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-email",
-              "name": "contact_emails",
-              "value": "={{ $json.emails || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-li",
-              "name": "linkedin_url",
-              "value": "={{ $json.linkedin_url || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-url",
-              "name": "source_url",
-              "value": "={{ $json.usaspending_url || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "us-ts",
-              "name": "captured_at",
-              "value": "={{ $now.toISODate() }}",
-              "type": "string"
-            }
+            { "id": "us-id", "name": "record_id", "value": "={{ 'US-' + ($json.award_id || $json.generated_internal_id || '') }}", "type": "string" },
+            { "id": "us-src", "name": "region_source", "value": "US Federal Contract Award", "type": "string" },
+            { "id": "us-title", "name": "title_or_scope", "value": "={{ ($json.description || 'Federal Award').slice(0, 320) }}", "type": "string" },
+            { "id": "us-buyer", "name": "buyer_or_agency", "value": "={{ [$json.awarding_agency, $json.awarding_sub_agency].filter(Boolean).join(' — ') }}", "type": "string" },
+            { "id": "us-winner", "name": "winner_or_country", "value": "={{ ($json.recipient_name || '') + ($json.state ? (' (' + $json.state + ', USA)') : ' (USA)') }}", "type": "string" },
+            { "id": "us-val", "name": "value_display", "value": "={{ $json.award_amount_usd ? ('$' + Number($json.award_amount_usd).toLocaleString('en-US')) : 'Not disclosed' }}", "type": "string" },
+            { "id": "us-code", "name": "sector_code", "value": "={{ $json.naics_code ? ('NAICS ' + $json.naics_code) : '' }}", "type": "string" },
+            { "id": "us-end", "name": "deadline_or_end_date", "value": "={{ $json.end_date || $json.start_date || '' }}", "type": "string" },
+            { "id": "us-web", "name": "website", "value": "={{ $json.website || '' }}", "type": "string" },
+            { "id": "us-email", "name": "contact_emails", "value": "={{ $json.emails || '' }}", "type": "string" },
+            { "id": "us-li", "name": "linkedin_url", "value": "={{ $json.linkedin_url || '' }}", "type": "string" },
+            { "id": "us-url", "name": "source_url", "value": "={{ $json.usaspending_url || '' }}", "type": "string" },
+            { "id": "us-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
           ]
         },
         "options": {}
@@ -365,17 +295,17 @@
       "name": "Normalize US Federal Contracts",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [960, 240]
+      "position": [920, 180]
     },
     {
       "parameters": {
         "mode": "append"
       },
-      "id": "merge-tenders",
-      "name": "Merge EU & US Procurement",
+      "id": "merge-sources",
+      "name": "Merge EU & US Opportunities",
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3,
-      "position": [1220, 120]
+      "position": [1160, 60]
     },
     {
       "parameters": {
@@ -383,11 +313,29 @@
         "fieldsToCompare": "record_id",
         "options": {}
       },
-      "id": "dedupe-tenders",
-      "name": "Deduplicate by Official ID",
+      "id": "dedupe-batch",
+      "name": "Deduplicate Current Batch",
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
-      "position": [1440, 120]
+      "position": [1380, 60]
+    },
+    {
+      "parameters": {
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "record_id",
+              "field2": "record_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "compare-crm",
+      "name": "Keep Only New Opportunities",
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [1600, 120]
     },
     {
       "parameters": {
@@ -408,8 +356,8 @@
               }
             },
             {
-              "id": "cond-url",
-              "leftValue": "={{ $json.source_url }}",
+              "id": "cond-scope",
+              "leftValue": "={{ $json.title_or_scope }}",
               "rightValue": "",
               "operator": {
                 "type": "string",
@@ -421,11 +369,125 @@
         },
         "options": {}
       },
-      "id": "filter-valid",
-      "name": "Filter Valid Notices",
+      "id": "filter-new",
+      "name": "Filter Valid New Opportunities",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [1660, 120]
+      "position": [1820, 60]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior B2B GovCon & public procurement capture analyst.\nEvaluate the following government opportunity against our company ICP and return strict JSON.\n\nOur Company ICP:\n{{ $('Set Procurement & ICP Config').first().json.companyIcp }}\n\nOpportunity Details:\n- Source: {{ $json.region_source }}\n- Scope / Title: {{ $json.title_or_scope }}\n- Contracting Authority / Agency: {{ $json.buyer_or_agency }}\n- Winner / Buyer Location: {{ $json.winner_or_country }}\n- Estimated / Awarded Value: {{ $json.value_display }}\n- Sector Code: {{ $json.sector_code }}\n- Deadline / End Date: {{ $json.deadline_or_end_date }}\n- Official Link: {{ $json.source_url }}\n\nScoring rubric:\n- 80 to 100 (Hot): Direct domain fit + strong commercial value or clear subcontracting/bidding opportunity.\n- 50 to 79 (Warm): Partial alignment or worth monitoring.\n- 0 to 49 (Skip): Unrelated domain or too small.\n\nDraft a concise, professional 4-sentence outreach email (either a bid inquiry to the EU buyer or a subcontracting partnership pitch to the US prime contractor).",
+        "hasOutputParser": true
+      },
+      "id": "ai-chain",
+      "name": "AI ICP Fit Scorer & Drafter",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [2080, 20]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "ai-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [2020, 260],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"fit_score\": 88,\n  \"priority_tier\": \"Hot\",\n  \"executive_summary\": \"Department of Defense awarded a $2.5M cloud cybersecurity modernization contract in Virginia matching our DevSecOps ICP.\",\n  \"pitch_angle\": \"Offer zero-trust penetration testing & ISO27001/FedRAMP subcontracting capacity to accelerate phase-1 delivery.\",\n  \"email_subject\": \"Subcontracting support for your recent DoD cybersecurity award\",\n  \"email_draft\": \"Hi team,\\n\\nCongratulations on your recent cybersecurity award with the Department of Defense...\"\n}"
+      },
+      "id": "ai-parser",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [2240, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const originals = $('Filter Valid New Opportunities').all();\nconst aiItems = $input.all();\n\nreturn aiItems.map((item, idx) => {\n  const orig = (originals[idx] && originals[idx].json) ? originals[idx].json : {};\n  const ai = item.json.output || item.json || {};\n  const score = Math.max(0, Math.min(100, Number(ai.fit_score ?? 0)));\n  const tier = score >= 80 ? 'Hot' : (score >= 50 ? 'Warm' : 'Skip');\n\n  return {\n    json: {\n      record_id: String(orig.record_id || ''),\n      fit_score: score,\n      priority_tier: tier,\n      region_source: String(orig.region_source || ''),\n      title_or_scope: String(orig.title_or_scope || ''),\n      buyer_or_agency: String(orig.buyer_or_agency || ''),\n      winner_or_country: String(orig.winner_or_country || ''),\n      value_display: String(orig.value_display || ''),\n      sector_code: String(orig.sector_code || ''),\n      deadline_or_end_date: String(orig.deadline_or_end_date || ''),\n      executive_summary: String(ai.executive_summary || ''),\n      pitch_angle: String(ai.pitch_angle || ''),\n      email_subject: String(ai.email_subject || ''),\n      email_draft: String(ai.email_draft || ''),\n      website: String(orig.website || ''),\n      contact_emails: String(orig.contact_emails || ''),\n      linkedin_url: String(orig.linkedin_url || ''),\n      source_url: String(orig.source_url || ''),\n      captured_at: String(orig.captured_at || new Date().toISOString().slice(0, 10))\n    }\n  };\n});"
+      },
+      "id": "code-combine",
+      "name": "Combine Opportunity & AI Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2420, 20]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-hot",
+                    "leftValue": "={{ $json.fit_score }}",
+                    "rightValue": 80,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot (>=80)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-warm",
+                    "leftValue": "={{ $json.fit_score }}",
+                    "rightValue": 50,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm (50-79)"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "allMatchingOutputs": false
+        }
+      },
+      "id": "switch-priority",
+      "name": "Route by AI Fit Score",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [2680, 20]
     },
     {
       "parameters": {
@@ -446,11 +508,11 @@
         },
         "options": {}
       },
-      "id": "sheets-upsert",
-      "name": "Upsert Opportunities to Google Sheets",
+      "id": "sheets-hot",
+      "name": "Upsert Hot Deal to CRM",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [1900, 60],
+      "position": [2960, -140],
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
@@ -460,13 +522,54 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst euCount = rows.filter((r) => (r.region_source || '').includes('EU TED')).length;\nconst usCount = rows.filter((r) => (r.region_source || '').includes('US Federal')).length;\nconst withContacts = rows.filter((r) => Boolean(r.contact_emails || r.website || r.linkedin_url)).length;\n\nconst highlights = rows.slice(0, 5).map((r) => {\n  const contact = r.contact_emails || r.website || r.linkedin_url || 'Official portal';\n  const scope = String(r.title_or_scope || '').replace(/\\s+/g, ' ').slice(0, 100);\n  return `• *[${r.region_source}]* ${r.winner_or_country} — *${r.value_display}* | ${scope} (${contact}) — <${r.source_url}|View>`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🏛️ *Daily EU Tenders & US Federal Contracts Radar*\\n• Opportunities synced: *${rows.length}* (${euCount} EU TED Open Tenders · ${usCount} US Federal Awards)\\n• With direct contact/website: *${withContacts}*\\n\\n*Top 5 highlights:*\\n${highlights}`\n  }\n}];"
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-email",
+              "leftValue": "={{ $json.contact_emails }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "id": "code-digest",
-      "name": "Build Daily GovCon Digest",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [2140, 60]
+      "id": "if-has-email",
+      "name": "Has Direct Contact Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3200, -220]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_draft + '\\n\\n---\\nOfficial Opportunity: ' + $json.source_url }}",
+        "options": {
+          "sendTo": "={{ $json.contact_emails.split('|')[0].trim() }}"
+        }
+      },
+      "id": "gmail-draft",
+      "name": "Create Gmail Outreach Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3460, -240],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL",
+          "name": "Gmail Account"
+        }
+      }
     },
     {
       "parameters": {
@@ -476,147 +579,246 @@
           "value": "YOUR_SLACK_CHANNEL_ID",
           "mode": "id"
         },
-        "text": "={{ $json.summary_text }}",
+        "text": "=🔥 *HOT GovCon / Tender Match ({{ $json.fit_score }}/100)*\n• *Source:* {{ $json.region_source }}\n• *Account / Buyer:* {{ $json.winner_or_country }} ({{ $json.buyer_or_agency }})\n• *Value:* *{{ $json.value_display }}* · *Deadline/End:* {{ $json.deadline_or_end_date }}\n• *Summary:* {{ $json.executive_summary }}\n• *Pitch Angle:* {{ $json.pitch_angle }}\n• *Contact:* {{ $json.contact_emails || $json.website || 'See official portal' }}\n• <{{ $json.source_url }}|View Official Notice>",
         "otherOptions": {}
       },
-      "id": "slack-notify",
-      "name": "Send Daily Digest to Slack",
+      "id": "slack-hot",
+      "name": "Send Instant Hot Slack Alert",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [2380, 60],
+      "position": [3200, -20],
       "credentials": {
         "slackOAuth2Api": {
           "id": "REPLACE_WITH_SLACK_CREDENTIAL",
           "name": "Slack Account"
         }
       }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tenders",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["record_id"]
+        },
+        "options": {}
+      },
+      "id": "sheets-warm",
+      "name": "Upsert Warm Deal to CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2960, 140],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst lines = rows.slice(0, 8).map((r) => {\n  return `• *[${r.fit_score}/100 · ${r.region_source}]* ${r.winner_or_country} — *${r.value_display}* | ${r.executive_summary} — <${r.source_url}|View>`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    digest_text: `🌤️ *Daily Warm Public Tenders & Federal Awards Digest* (${rows.length} opportunities synced to CRM)\\n\\n${lines}`\n  }\n}];"
+      },
+      "id": "code-warm-digest",
+      "name": "Build Warm Opportunities Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3200, 140]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ $json.digest_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-warm",
+      "name": "Send Warm Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [3460, 140],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "noop-skip",
+      "name": "Discard Low-Fit Opportunity",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2960, 340]
     }
   ],
   "connections": {
     "Daily 8AM Trigger": {
       "main": [
         [
-          {
-            "node": "Set Procurement Filters",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Set Procurement & ICP Config", "type": "main", "index": 0 }
         ]
       ]
     },
-    "Set Procurement Filters": {
+    "Set Procurement & ICP Config": {
       "main": [
         [
-          {
-            "node": "Fetch EU TED Open Tenders",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Fetch US Federal Contracts",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Fetch EU TED Open Tenders", "type": "main", "index": 0 },
+          { "node": "Fetch US Federal Contracts", "type": "main", "index": 0 },
+          { "node": "Read Existing Sheet Records", "type": "main", "index": 0 }
         ]
       ]
     },
     "Fetch EU TED Open Tenders": {
       "main": [
         [
-          {
-            "node": "Normalize EU TED Tenders",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Normalize EU TED Tenders", "type": "main", "index": 0 }
         ]
       ]
     },
     "Fetch US Federal Contracts": {
       "main": [
         [
-          {
-            "node": "Normalize US Federal Contracts",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Normalize US Federal Contracts", "type": "main", "index": 0 }
         ]
       ]
     },
     "Normalize EU TED Tenders": {
       "main": [
         [
-          {
-            "node": "Merge EU & US Procurement",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Merge EU & US Opportunities", "type": "main", "index": 0 }
         ]
       ]
     },
     "Normalize US Federal Contracts": {
       "main": [
         [
-          {
-            "node": "Merge EU & US Procurement",
-            "type": "main",
-            "index": 1
-          }
+          { "node": "Merge EU & US Opportunities", "type": "main", "index": 1 }
         ]
       ]
     },
-    "Merge EU & US Procurement": {
+    "Merge EU & US Opportunities": {
       "main": [
         [
-          {
-            "node": "Deduplicate by Official ID",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Deduplicate Current Batch", "type": "main", "index": 0 }
         ]
       ]
     },
-    "Deduplicate by Official ID": {
+    "Deduplicate Current Batch": {
       "main": [
         [
-          {
-            "node": "Filter Valid Notices",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Keep Only New Opportunities", "type": "main", "index": 0 }
         ]
       ]
     },
-    "Filter Valid Notices": {
+    "Read Existing Sheet Records": {
       "main": [
         [
-          {
-            "node": "Upsert Opportunities to Google Sheets",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Keep Only New Opportunities", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Keep Only New Opportunities": {
+      "main": [
+        [
+          { "node": "Filter Valid New Opportunities", "type": "main", "index": 0 }
+        ],
+        [],
+        [],
+        []
+      ]
+    },
+    "Filter Valid New Opportunities": {
+      "main": [
+        [
+          { "node": "AI ICP Fit Scorer & Drafter", "type": "main", "index": 0 }
         ],
         []
       ]
     },
-    "Upsert Opportunities to Google Sheets": {
-      "main": [
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
         [
-          {
-            "node": "Build Daily GovCon Digest",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "AI ICP Fit Scorer & Drafter", "type": "ai_languageModel", "index": 0 }
         ]
       ]
     },
-    "Build Daily GovCon Digest": {
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          { "node": "AI ICP Fit Scorer & Drafter", "type": "ai_outputParser", "index": 0 }
+        ]
+      ]
+    },
+    "AI ICP Fit Scorer & Drafter": {
       "main": [
         [
-          {
-            "node": "Send Daily Digest to Slack",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Combine Opportunity & AI Score", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Combine Opportunity & AI Score": {
+      "main": [
+        [
+          { "node": "Route by AI Fit Score", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Route by AI Fit Score": {
+      "main": [
+        [
+          { "node": "Upsert Hot Deal to CRM", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Upsert Warm Deal to CRM", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Discard Low-Fit Opportunity", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Upsert Hot Deal to CRM": {
+      "main": [
+        [
+          { "node": "Has Direct Contact Email?", "type": "main", "index": 0 },
+          { "node": "Send Instant Hot Slack Alert", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Has Direct Contact Email?": {
+      "main": [
+        [
+          { "node": "Create Gmail Outreach Draft", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Upsert Warm Deal to CRM": {
+      "main": [
+        [
+          { "node": "Build Warm Opportunities Digest", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Build Warm Opportunities Digest": {
+      "main": [
+        [
+          { "node": "Send Warm Digest to Slack", "type": "main", "index": 0 }
         ]
       ]
     }

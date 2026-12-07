@@ -1,10 +1,10 @@
 {
-  "name": "Daily France B2B Buying Signals (BODACC Creations, M&A & BOAMP Public Tenders + INSEE SIRENE) to Google Sheets & Slack",
+  "name": "AI France B2B Buying Signals Qualifier (BODACC, BOAMP & INSEE SIRENE) with Stateful Deduplication, Gmail Drafts & Slack",
   "nodes": [
     {
       "parameters": {
-        "content": "## Daily France B2B Legal Buying Signals (BODACC + BOAMP + INSEE SIRENE) → CRM + Slack\n\nAutomatically capture high-intent **French B2B buying signals** every morning from **official French government open APIs** — **BODACC** (newly registered companies & acquisitions/M&A enriched with INSEE SIREN, French VAT `FR...`, executives/dirigeants, NAF code, RGE/Qualiopi labels, revenue & optional website/email/phone) + **BOAMP** (fresh French public procurement tenders with buyer contact & CPV codes) — deduplicate them, sync into **Google Sheets**, and alert **Slack**.\n\n### Ideal For\n- **French B2B outbound agencies, accountants, insurance brokers, telecom/IT providers, and GovTech consultancies** looking for a lightweight, zero-proxy API alternative to Pappers + BODACC + BOAMP.\n\n### Quick Setup (3 Minutes)\n1. **Apify API Token (Free account works):** Create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `Authorization`\n   - **Value:** `Bearer YOUR_APIFY_API_TOKEN`\n   *(Get your token at https://console.apify.com/settings/integrations)*\n2. **Customize Territory & Signals:** Open **Set France B2B Filters** to set `departmentsCsv` (e.g. `75,92,69,33` or empty for all France), `boampKeywords` (e.g. `informatique`, `cybersécurité`, `travaux`), `daysBack`, `enrichWithInsee`, and `enrichContacts` (`true` for optional website/email/phone/LinkedIn).\n3. **Connect Google Sheets & Slack:** Create a `FranceLeads` tab with headers: `record_id`, `signal_source`, `signal_type`, `company_name`, `siren`, `vat_number`, `city`, `department`, `naf_code`, `executives`, `revenue_eur`, `website`, `emails`, `phone`, `pappers_url`, `source_url`, `captured_at`.\n\n### Apify Actor Used (Official FR Open APIs, Zero-Proxy, 256 MB)\n- **Pappers, BODACC & BOAMP Scraper (France B2B):** https://apify.com/korbenus/france-b2b-leads-legal-signals\n\n*Typical cost: ~$0.15–$0.35 per daily run (Pay-Per-Event, zero proxy cost).*",
-        "height": 580,
+        "content": "## AI France B2B Legal Buying Signals Qualifier (Pappers / BODACC / BOAMP Alternative → CRM, Gmail Drafts & Slack)\n\nAutomatically capture fresh **French B2B buying signals** every morning from **official French government open APIs** — **BODACC** (newly incorporated companies & M&A/acquisitions enriched with INSEE SIREN, French VAT `FR...`, executives/dirigeants, NAF code, revenue EUR & optional website/email/phone) + **BOAMP** (French public tenders with buyer email & CPV) — **deduplicate statefully** against your existing Google Sheet so you **only pay LLM tokens on brand-new leads**, score every company `0–100` against your **ICP**, and route them into 3 tiers:\n- **🔥 Hot (`score >= 80`):** Logged to Google Sheets + **personalized French/English Gmail Draft** + **instant Slack alert**.\n- **🌤️ Warm (`50–79`):** Logged to Google Sheets + **single daily Slack digest**.\n- **🗑️ Skip (`< 50`):** Cleanly discarded.\n\n### Quick Setup (4 Minutes)\n1. **Apify API Token (Free tier works, 256 MB zero-proxy):** Create an **HTTP Header Auth** credential (`Name`: `Authorization`, `Value`: `Bearer YOUR_APIFY_API_TOKEN`).\n2. **OpenAI API Key:** Connect your OpenAI credential to **OpenAI Chat Model (`gpt-4o-mini`)**.\n3. **Google Sheets, Gmail & Slack OAuth2:** Create a `FranceLeads` tab with headers: `record_id`, `fit_score`, `priority_tier`, `signal_source`, `signal_type`, `company_name`, `siren`, `vat_number`, `city`, `department`, `naf_code`, `executives`, `revenue_eur`, `executive_summary`, `pitch_angle`, `website`, `emails`, `phone`, `pappers_url`, `source_url`, `captured_at`.\n4. **Customize Your ICP:** Open **Set France B2B & ICP Config** to define `companyIcp`, target `departmentsCsv`, and `boampKeywords`.\n\n### Apify Actor Used\n- **Pappers, BODACC & BOAMP Scraper (France B2B):** https://apify.com/korbenus/france-b2b-leads-legal-signals",
+        "height": 640,
         "width": 470,
         "color": 4
       },
@@ -12,33 +12,59 @@
       "name": "Sticky Note — Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-320, -360]
+      "position": [-360, -340]
     },
     {
       "parameters": {
-        "content": "### Step 1: Dual French Legal Buying Signal Feed\n- **Top branch:** **BODACC** creations & acquisitions enriched with official **INSEE SIRENE** (SIREN, VAT, executives, revenue, Pappers URL) + optional contacts.\n- **Bottom branch:** **BOAMP** French public procurement tenders filtered by keyword & department.",
-        "height": 180,
-        "width": 560,
+        "content": "### Phase 1: Dual French Legal Signals Extraction\nQueries **BODACC** (creations & acquisitions + INSEE SIRENE + optional contacts) and **BOAMP** (French public tenders) in parallel via zero-proxy `256 MB` Apify Actor.",
+        "height": 170,
+        "width": 580,
         "color": 5
       },
-      "id": "note-sources",
-      "name": "Sticky Note — BODACC & BOAMP",
+      "id": "note-phase1",
+      "name": "Sticky Note — Phase 1: BODACC & BOAMP",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [620, -260]
+      "position": [620, -290]
     },
     {
       "parameters": {
-        "content": "### Step 2: Merge, Deduplicate & Daily French B2B Alert\nUnifies BODACC & BOAMP leads into one CRM table, deduplicates by `record_id`, upserts into Google Sheets (`FranceLeads`), and sends a daily French B2B digest to Slack.",
+        "content": "### Phase 2: Stateful CRM Deduplication\nReads already-tracked `record_id` rows from Google Sheets (`alwaysOutputData: true`) and keeps only truly new French companies/tenders via **Compare Datasets** (`In A only`).",
         "height": 170,
-        "width": 720,
-        "color": 6
+        "width": 620,
+        "color": 3
       },
-      "id": "note-crm",
-      "name": "Sticky Note — CRM & Slack Digest",
+      "id": "note-phase2",
+      "name": "Sticky Note — Phase 2: Deduplication",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [1320, -260]
+      "position": [1260, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 3: AI ICP Scoring & Personalized French/EN Outreach\nScores every new lead `0–100` against your `companyIcp` with **Structured Output JSON**, generates a concise 2-line account brief, and drafts a tailored outreach email.",
+        "height": 170,
+        "width": 640,
+        "color": 6
+      },
+      "id": "note-phase3",
+      "name": "Sticky Note — Phase 3: AI Qualification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1940, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 4: 3-Way Priority Routing\n- **Hot (`>= 80`):** Upserts to CRM, creates a ready-to-send **Gmail Draft** (if email exists), and fires an **instant Slack alert**.\n- **Warm (`50–79`):** Upserts to CRM and sends a single consolidated **daily Slack digest**.\n- **Skip (`< 50`):** Discarded via NoOp.",
+        "height": 190,
+        "width": 860,
+        "color": 7
+      },
+      "id": "note-phase4",
+      "name": "Sticky Note — Phase 4: Routing & Actions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2640, -310]
     },
     {
       "parameters": {
@@ -57,57 +83,33 @@
       "name": "Daily 8:15AM Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [220, 120]
+      "position": [180, 120]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
+            { "id": "cfg-depts", "name": "departmentsCsv", "value": "75,92,69", "type": "string" },
+            { "id": "cfg-kw", "name": "boampKeywords", "value": "informatique", "type": "string" },
+            { "id": "cfg-days", "name": "daysBack", "value": 3, "type": "number" },
+            { "id": "cfg-insee", "name": "enrichWithInsee", "value": true, "type": "boolean" },
+            { "id": "cfg-contacts", "name": "enrichContacts", "value": true, "type": "boolean" },
+            { "id": "cfg-max", "name": "maxResultsPerMode", "value": 15, "type": "number" },
             {
-              "id": "param-depts",
-              "name": "departmentsCsv",
-              "value": "75,92,69",
+              "id": "cfg-icp",
+              "name": "companyIcp",
+              "value": "French B2B IT services, cloud & cybersecurity consultancy helping newly created or acquired SMEs and public-sector buyers in Paris/Lyon deploy modern IT infrastructure, ERP/CRM, and compliance.",
               "type": "string"
-            },
-            {
-              "id": "param-keywords",
-              "name": "boampKeywords",
-              "value": "informatique",
-              "type": "string"
-            },
-            {
-              "id": "param-days",
-              "name": "daysBack",
-              "value": 3,
-              "type": "number"
-            },
-            {
-              "id": "param-insee",
-              "name": "enrichWithInsee",
-              "value": true,
-              "type": "boolean"
-            },
-            {
-              "id": "param-contacts",
-              "name": "enrichContacts",
-              "value": true,
-              "type": "boolean"
-            },
-            {
-              "id": "param-max",
-              "name": "maxResultsPerMode",
-              "value": 25,
-              "type": "number"
             }
           ]
         },
         "options": {}
       },
-      "id": "set-params",
-      "name": "Set France B2B Filters",
+      "id": "set-config",
+      "name": "Set France B2B & ICP Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [440, 120]
+      "position": [400, 120]
     },
     {
       "parameters": {
@@ -117,25 +119,18 @@
         "genericAuthType": "httpHeaderAuth",
         "sendQuery": true,
         "queryParameters": {
-          "parameters": [
-            {
-              "name": "memory",
-              "value": "256"
-            }
-          ]
+          "parameters": [{ "name": "memory", "value": "256" }]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"mode\": \"bodacc_signals\",\n  \"bodaccSignalTypes\": [\"creation\", \"vente\"],\n  \"departments\": \"{{ $json.departmentsCsv }}\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"enrichWithInsee\": {{ $json.enrichWithInsee }},\n  \"enrichContacts\": {{ $json.enrichContacts }},\n  \"activeOnly\": true,\n  \"maxResults\": {{ $json.maxResultsPerMode }}\n}",
-        "options": {
-          "timeout": 180000
-        }
+        "options": { "timeout": 180000 }
       },
       "id": "http-bodacc",
       "name": "Fetch BODACC Creations & M&A",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [700, 0],
+      "position": [660, -40],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
@@ -151,29 +146,50 @@
         "genericAuthType": "httpHeaderAuth",
         "sendQuery": true,
         "queryParameters": {
-          "parameters": [
-            {
-              "name": "memory",
-              "value": "256"
-            }
-          ]
+          "parameters": [{ "name": "memory", "value": "256" }]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"mode\": \"boamp_tenders\",\n  \"departments\": \"{{ $json.departmentsCsv }}\",\n  \"keywords\": \"{{ $json.boampKeywords }}\",\n  \"daysBack\": {{ $json.daysBack }},\n  \"maxResults\": {{ $json.maxResultsPerMode }}\n}",
-        "options": {
-          "timeout": 180000
-        }
+        "options": { "timeout": 180000 }
       },
       "id": "http-boamp",
       "name": "Fetch BOAMP Public Tenders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [700, 240],
+      "position": [660, 180],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_APIFY_HEADER_CREDENTIAL",
           "name": "Apify API Token (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FranceLeads",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-existing",
+      "name": "Read Existing CRM Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1160, 340],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
         }
       }
     },
@@ -185,114 +201,30 @@
       "name": "Merge BODACC & BOAMP Signals",
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3,
-      "position": [980, 120]
+      "position": [920, 60]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            {
-              "id": "fr-id",
-              "name": "record_id",
-              "value": "={{ $json.record_id || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-src",
-              "name": "signal_source",
-              "value": "={{ $json.source || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-type",
-              "name": "signal_type",
-              "value": "={{ $json.signal_type || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-company",
-              "name": "company_name",
-              "value": "={{ $json.company_name || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-siren",
-              "name": "siren",
-              "value": "={{ $json.siren || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-vat",
-              "name": "vat_number",
-              "value": "={{ $json.vat_number || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-city",
-              "name": "city",
-              "value": "={{ $json.city || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-dept",
-              "name": "department",
-              "value": "={{ $json.department || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-naf",
-              "name": "naf_code",
-              "value": "={{ $json.naf_code || $json.cpv_codes || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-exec",
-              "name": "executives",
-              "value": "={{ $json.executives || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-rev",
-              "name": "revenue_eur",
-              "value": "={{ $json.revenue_eur ?? '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-web",
-              "name": "website",
-              "value": "={{ $json.website || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-email",
-              "name": "emails",
-              "value": "={{ $json.emails || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-phone",
-              "name": "phone",
-              "value": "={{ $json.phone || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-pappers",
-              "name": "pappers_url",
-              "value": "={{ $json.pappers_url || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-url",
-              "name": "source_url",
-              "value": "={{ $json.source_url || '' }}",
-              "type": "string"
-            },
-            {
-              "id": "fr-ts",
-              "name": "captured_at",
-              "value": "={{ $now.toISODate() }}",
-              "type": "string"
-            }
+            { "id": "fr-id", "name": "record_id", "value": "={{ $json.record_id || '' }}", "type": "string" },
+            { "id": "fr-src", "name": "signal_source", "value": "={{ $json.source || '' }}", "type": "string" },
+            { "id": "fr-type", "name": "signal_type", "value": "={{ $json.signal_type || '' }}", "type": "string" },
+            { "id": "fr-company", "name": "company_name", "value": "={{ $json.company_name || '' }}", "type": "string" },
+            { "id": "fr-siren", "name": "siren", "value": "={{ $json.siren || '' }}", "type": "string" },
+            { "id": "fr-vat", "name": "vat_number", "value": "={{ $json.vat_number || '' }}", "type": "string" },
+            { "id": "fr-city", "name": "city", "value": "={{ $json.city || '' }}", "type": "string" },
+            { "id": "fr-dept", "name": "department", "value": "={{ $json.department || '' }}", "type": "string" },
+            { "id": "fr-naf", "name": "naf_code", "value": "={{ $json.naf_code || $json.cpv_codes || '' }}", "type": "string" },
+            { "id": "fr-exec", "name": "executives", "value": "={{ $json.executives || '' }}", "type": "string" },
+            { "id": "fr-rev", "name": "revenue_eur", "value": "={{ $json.revenue_eur ?? '' }}", "type": "string" },
+            { "id": "fr-sum", "name": "raw_summary", "value": "={{ ($json.summary || '').slice(0, 350) }}", "type": "string" },
+            { "id": "fr-web", "name": "website", "value": "={{ $json.website || '' }}", "type": "string" },
+            { "id": "fr-email", "name": "emails", "value": "={{ $json.emails || '' }}", "type": "string" },
+            { "id": "fr-phone", "name": "phone", "value": "={{ $json.phone || '' }}", "type": "string" },
+            { "id": "fr-pappers", "name": "pappers_url", "value": "={{ $json.pappers_url || '' }}", "type": "string" },
+            { "id": "fr-url", "name": "source_url", "value": "={{ $json.source_url || '' }}", "type": "string" },
+            { "id": "fr-ts", "name": "captured_at", "value": "={{ $now.toISODate() }}", "type": "string" }
           ]
         },
         "options": {}
@@ -301,7 +233,7 @@
       "name": "Format Unified France B2B Schema",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1220, 120]
+      "position": [1160, 60]
     },
     {
       "parameters": {
@@ -309,222 +241,344 @@
         "fieldsToCompare": "record_id",
         "options": {}
       },
-      "id": "dedupe-fr",
-      "name": "Deduplicate by Record ID",
+      "id": "dedupe-batch",
+      "name": "Deduplicate Current Batch",
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
-      "position": [1440, 120]
+      "position": [1380, 60]
+    },
+    {
+      "parameters": {
+        "mergeByFields": {
+          "values": [{ "field1": "record_id", "field2": "record_id" }]
+        },
+        "options": {}
+      },
+      "id": "compare-crm",
+      "name": "Keep Only New France Leads",
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [1600, 120]
     },
     {
       "parameters": {
         "conditions": {
-          "options": {
-            "caseSensitive": false,
-            "leftValue": "",
-            "typeValidation": "strict"
-          },
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
           "conditions": [
+            {
+              "id": "cond-id",
+              "leftValue": "={{ $json.record_id }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
             {
               "id": "cond-company",
               "leftValue": "={{ $json.company_name }}",
               "rightValue": "",
-              "operator": {
-                "type": "string",
-                "operation": "notEmpty"
-              }
+              "operator": { "type": "string", "operation": "notEmpty" }
             }
           ],
           "combinator": "and"
         },
         "options": {}
       },
-      "id": "filter-fr",
-      "name": "Filter Named Companies",
+      "id": "filter-new",
+      "name": "Filter Valid New Leads",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [1660, 120]
+      "position": [1820, 60]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior French B2B sales & public procurement qualification analyst.\nEvaluate this fresh French legal signal (BODACC creation/M&A or BOAMP public tender) against our ICP and return strict JSON.\n\nOur Company ICP:\n{{ $('Set France B2B & ICP Config').first().json.companyIcp }}\n\nLead Details:\n- Source / Signal: {{ $json.signal_source }} / {{ $json.signal_type }}\n- Company / Buyer: {{ $json.company_name }}\n- SIREN / VAT: {{ $json.siren }} / {{ $json.vat_number }}\n- Location: {{ $json.city }} (Dept {{ $json.department }})\n- NAF / CPV: {{ $json.naf_code }}\n- Executives: {{ $json.executives }}\n- Revenue (EUR): {{ $json.revenue_eur }}\n- Context Summary: {{ $json.raw_summary }}\n- Website / Email: {{ $json.website }} / {{ $json.emails }}\n\nScoring rubric:\n- 80 to 100 (Hot): Strong ICP match with clear commercial potential or urgent legal trigger.\n- 50 to 79 (Warm): Partial match worth tracking.\n- 0 to 49 (Skip): Unrelated micro-business / off-ICP.\n\nWrite a concise 4-sentence personalized French outreach email referencing the exact signal (creation, acquisition, or tender).",
+        "hasOutputParser": true
+      },
+      "id": "ai-chain",
+      "name": "AI France B2B Lead Qualifier",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [2080, 20]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": { "temperature": 0.2 }
+      },
+      "id": "ai-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [2020, 260],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL",
+          "name": "OpenAI Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"fit_score\": 86,\n  \"priority_tier\": \"Hot\",\n  \"executive_summary\": \"Newly acquired Paris software SME (NAF 62.01Z) with identified leadership transition — strong IT modernization trigger.\",\n  \"pitch_angle\": \"Propose a 30-day post-acquisition cloud & security audit to the new managing director.\",\n  \"email_subject\": \"Félicitations pour la reprise — accompagnement IT & cybersécurité\",\n  \"email_draft\": \"Bonjour,\\n\\nFélicitations pour l'acquisition récente de votre société à Paris...\"\n}"
+      },
+      "id": "ai-parser",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [2240, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const originals = $('Filter Valid New Leads').all();\nconst aiItems = $input.all();\n\nreturn aiItems.map((item, idx) => {\n  const orig = (originals[idx] && originals[idx].json) ? originals[idx].json : {};\n  const ai = item.json.output || item.json || {};\n  const score = Math.max(0, Math.min(100, Number(ai.fit_score ?? 0)));\n  const tier = score >= 80 ? 'Hot' : (score >= 50 ? 'Warm' : 'Skip');\n\n  return {\n    json: {\n      record_id: String(orig.record_id || ''),\n      fit_score: score,\n      priority_tier: tier,\n      signal_source: String(orig.signal_source || ''),\n      signal_type: String(orig.signal_type || ''),\n      company_name: String(orig.company_name || ''),\n      siren: String(orig.siren || ''),\n      vat_number: String(orig.vat_number || ''),\n      city: String(orig.city || ''),\n      department: String(orig.department || ''),\n      naf_code: String(orig.naf_code || ''),\n      executives: String(orig.executives || ''),\n      revenue_eur: String(orig.revenue_eur ?? ''),\n      executive_summary: String(ai.executive_summary || ''),\n      pitch_angle: String(ai.pitch_angle || ''),\n      email_subject: String(ai.email_subject || ''),\n      email_draft: String(ai.email_draft || ''),\n      website: String(orig.website || ''),\n      emails: String(orig.emails || ''),\n      phone: String(orig.phone || ''),\n      pappers_url: String(orig.pappers_url || ''),\n      source_url: String(orig.source_url || ''),\n      captured_at: String(orig.captured_at || new Date().toISOString().slice(0, 10))\n    }\n  };\n});"
+      },
+      "id": "code-combine",
+      "name": "Combine Lead & AI Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2420, 20]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  { "id": "rule-hot", "leftValue": "={{ $json.fit_score }}", "rightValue": 80, "operator": { "type": "number", "operation": "gte" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot (>=80)"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  { "id": "rule-warm", "leftValue": "={{ $json.fit_score }}", "rightValue": 50, "operator": { "type": "number", "operation": "gte" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm (50-79)"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "allMatchingOutputs": false }
+      },
+      "id": "switch-priority",
+      "name": "Route by AI Fit Score",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [2680, 20]
     },
     {
       "parameters": {
         "operation": "appendOrUpdate",
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_GOOGLE_SHEET_ID",
-          "mode": "id"
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": "FranceLeads",
-          "mode": "name"
-        },
-        "columns": {
-          "mappingMode": "autoMapInputData",
-          "matchingColumns": ["record_id"]
-        },
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "FranceLeads", "mode": "name" },
+        "columns": { "mappingMode": "autoMapInputData", "matchingColumns": ["record_id"] },
         "options": {}
       },
-      "id": "sheets-upsert-fr",
-      "name": "Upsert Leads to Google Sheets CRM",
+      "id": "sheets-hot",
+      "name": "Upsert Hot Lead to CRM",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [1900, 60],
+      "position": [2960, -140],
       "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
-          "name": "Google Sheets Account"
-        }
+        "googleSheetsOAuth2Api": { "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL", "name": "Google Sheets Account" }
       }
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst bodacc = rows.filter((r) => String(r.signal_source || '').toUpperCase().includes('BODACC')).length;\nconst boamp = rows.filter((r) => String(r.signal_source || '').toUpperCase().includes('BOAMP')).length;\nconst withContacts = rows.filter((r) => Boolean(r.emails || r.phone || r.website)).length;\n\nconst highlights = rows.slice(0, 5).map((r) => {\n  const info = r.emails || r.phone || r.website || (r.siren ? `SIREN ${r.siren}` : 'Official notice');\n  return `• *[${r.signal_type || r.signal_source}]* *${r.company_name}* (${r.city || r.department || 'FR'}) — ${info}`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    summary_text: `🇫🇷 *Daily France B2B Signals (BODACC + BOAMP + SIRENE)*\\n• Leads synced: *${rows.length}* (${bodacc} BODACC · ${boamp} BOAMP tenders)\\n• With direct contact/website: *${withContacts}*\\n\\n*Top 5 highlights:*\\n${highlights}`\n  }\n}];"
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            { "id": "cond-has-email", "leftValue": "={{ $json.emails }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "id": "code-fr-digest",
-      "name": "Build Daily France B2B Digest",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [2140, 60]
+      "id": "if-has-email",
+      "name": "Has Direct Contact Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3200, -220]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_draft + '\\n\\n---\\nSIREN: ' + $json.siren + ' | Pappers: ' + $json.pappers_url }}",
+        "options": { "sendTo": "={{ $json.emails.split('|')[0].trim() }}" }
+      },
+      "id": "gmail-draft",
+      "name": "Create Gmail Outreach Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3460, -240],
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_WITH_GMAIL_CREDENTIAL", "name": "Gmail Account" }
+      }
     },
     {
       "parameters": {
         "select": "channel",
-        "channelId": {
-          "__rl": true,
-          "value": "YOUR_SLACK_CHANNEL_ID",
-          "mode": "id"
-        },
-        "text": "={{ $json.summary_text }}",
+        "channelId": { "__rl": true, "value": "YOUR_SLACK_CHANNEL_ID", "mode": "id" },
+        "text": "=🔥 *HOT France B2B Signal ({{ $json.fit_score }}/100)*\n• *Company:* *{{ $json.company_name }}* ({{ $json.city }} · SIREN {{ $json.siren || 'N/A' }})\n• *Trigger:* {{ $json.signal_source }} — {{ $json.signal_type }}\n• *Executives:* {{ $json.executives || 'N/A' }}\n• *Summary:* {{ $json.executive_summary }}\n• *Pitch Angle:* {{ $json.pitch_angle }}\n• *Contacts:* {{ $json.emails || $json.phone || $json.website || 'See Pappers' }}\n• <{{ $json.pappers_url || $json.source_url }}|Open Company File>",
         "otherOptions": {}
       },
-      "id": "slack-fr-notify",
-      "name": "Send Daily Digest to Slack",
+      "id": "slack-hot",
+      "name": "Send Instant Hot Slack Alert",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [2380, 60],
+      "position": [3200, -20],
       "credentials": {
-        "slackOAuth2Api": {
-          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
-          "name": "Slack Account"
-        }
+        "slackOAuth2Api": { "id": "REPLACE_WITH_SLACK_CREDENTIAL", "name": "Slack Account" }
       }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "FranceLeads", "mode": "name" },
+        "columns": { "mappingMode": "autoMapInputData", "matchingColumns": ["record_id"] },
+        "options": {}
+      },
+      "id": "sheets-warm",
+      "name": "Upsert Warm Lead to CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2960, 140],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL", "name": "Google Sheets Account" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map((i) => i.json);\nconst lines = rows.slice(0, 8).map((r) => {\n  return `• *[${r.fit_score}/100 · ${r.signal_type || r.signal_source}]* *${r.company_name}* (${r.city || r.department || 'FR'}) — ${r.executive_summary}`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    digest_text: `🌤️ *Daily Warm France B2B Leads Digest* (${rows.length} leads synced to CRM)\\n\\n${lines}`\n  }\n}];"
+      },
+      "id": "code-warm-digest",
+      "name": "Build Warm Leads Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3200, 140]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "__rl": true, "value": "YOUR_SLACK_CHANNEL_ID", "mode": "id" },
+        "text": "={{ $json.digest_text }}",
+        "otherOptions": {}
+      },
+      "id": "slack-warm",
+      "name": "Send Warm Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [3460, 140],
+      "credentials": {
+        "slackOAuth2Api": { "id": "REPLACE_WITH_SLACK_CREDENTIAL", "name": "Slack Account" }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "noop-skip",
+      "name": "Discard Low-Fit Lead",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2960, 340]
     }
   ],
   "connections": {
     "Daily 8:15AM Trigger": {
-      "main": [
-        [
-          {
-            "node": "Set France B2B Filters",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "Set France B2B & ICP Config", "type": "main", "index": 0 }]]
     },
-    "Set France B2B Filters": {
+    "Set France B2B & ICP Config": {
       "main": [
         [
-          {
-            "node": "Fetch BODACC Creations & M&A",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Fetch BOAMP Public Tenders",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Fetch BODACC Creations & M&A", "type": "main", "index": 0 },
+          { "node": "Fetch BOAMP Public Tenders", "type": "main", "index": 0 },
+          { "node": "Read Existing CRM Leads", "type": "main", "index": 0 }
         ]
       ]
     },
     "Fetch BODACC Creations & M&A": {
-      "main": [
-        [
-          {
-            "node": "Merge BODACC & BOAMP Signals",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "Merge BODACC & BOAMP Signals", "type": "main", "index": 0 }]]
     },
     "Fetch BOAMP Public Tenders": {
-      "main": [
-        [
-          {
-            "node": "Merge BODACC & BOAMP Signals",
-            "type": "main",
-            "index": 1
-          }
-        ]
-      ]
+      "main": [[{ "node": "Merge BODACC & BOAMP Signals", "type": "main", "index": 1 }]]
     },
     "Merge BODACC & BOAMP Signals": {
-      "main": [
-        [
-          {
-            "node": "Format Unified France B2B Schema",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "Format Unified France B2B Schema", "type": "main", "index": 0 }]]
     },
     "Format Unified France B2B Schema": {
-      "main": [
-        [
-          {
-            "node": "Deduplicate by Record ID",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[{ "node": "Deduplicate Current Batch", "type": "main", "index": 0 }]]
     },
-    "Deduplicate by Record ID": {
-      "main": [
-        [
-          {
-            "node": "Filter Named Companies",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+    "Deduplicate Current Batch": {
+      "main": [[{ "node": "Keep Only New France Leads", "type": "main", "index": 0 }]]
     },
-    "Filter Named Companies": {
+    "Read Existing CRM Leads": {
+      "main": [[{ "node": "Keep Only New France Leads", "type": "main", "index": 1 }]]
+    },
+    "Keep Only New France Leads": {
       "main": [
-        [
-          {
-            "node": "Upsert Leads to Google Sheets CRM",
-            "type": "main",
-            "index": 0
-          }
-        ],
+        [{ "node": "Filter Valid New Leads", "type": "main", "index": 0 }],
+        [],
+        [],
         []
       ]
     },
-    "Upsert Leads to Google Sheets CRM": {
+    "Filter Valid New Leads": {
+      "main": [
+        [{ "node": "AI France B2B Lead Qualifier", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [{ "node": "AI France B2B Lead Qualifier", "type": "ai_languageModel", "index": 0 }]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [{ "node": "AI France B2B Lead Qualifier", "type": "ai_outputParser", "index": 0 }]
+      ]
+    },
+    "AI France B2B Lead Qualifier": {
+      "main": [[{ "node": "Combine Lead & AI Score", "type": "main", "index": 0 }]]
+    },
+    "Combine Lead & AI Score": {
+      "main": [[{ "node": "Route by AI Fit Score", "type": "main", "index": 0 }]]
+    },
+    "Route by AI Fit Score": {
+      "main": [
+        [{ "node": "Upsert Hot Lead to CRM", "type": "main", "index": 0 }],
+        [{ "node": "Upsert Warm Lead to CRM", "type": "main", "index": 0 }],
+        [{ "node": "Discard Low-Fit Lead", "type": "main", "index": 0 }]
+      ]
+    },
+    "Upsert Hot Lead to CRM": {
       "main": [
         [
-          {
-            "node": "Build Daily France B2B Digest",
-            "type": "main",
-            "index": 0
-          }
+          { "node": "Has Direct Contact Email?", "type": "main", "index": 0 },
+          { "node": "Send Instant Hot Slack Alert", "type": "main", "index": 0 }
         ]
       ]
     },
-    "Build Daily France B2B Digest": {
+    "Has Direct Contact Email?": {
       "main": [
-        [
-          {
-            "node": "Send Daily Digest to Slack",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        [{ "node": "Create Gmail Outreach Draft", "type": "main", "index": 0 }],
+        []
       ]
+    },
+    "Upsert Warm Lead to CRM": {
+      "main": [[{ "node": "Build Warm Leads Digest", "type": "main", "index": 0 }]]
+    },
+    "Build Warm Leads Digest": {
+      "main": [[{ "node": "Send Warm Digest to Slack", "type": "main", "index": 0 }]]
     }
   },
   "pinData": {},
