@@ -87,6 +87,10 @@ Explore the complete catalog on **[apify.com/korbenus](https://apify.com/korbenu
 * **InfoJobs Spain (ES) Jobs & EUR Salaries Scraper:** [apify.com/korbenus/infojobs-spain-jobs-scraper](https://apify.com/korbenus/infojobs-spain-jobs-scraper)
 * **Global Remote Tech Jobs 5-in-1 API (RemoteOK, Remotive, Himalayas, Jobicy, Arbeitnow):** [apify.com/korbenus/global-remote-tech-jobs-api](https://apify.com/korbenus/global-remote-tech-jobs-api)
 
+### RapidAPI Edge APIs (European E-Invoicing & French Real Estate Open Data)
+* **EuroInvoice API — Factur-X, ZUGFeRD & Peppol UBL 2.1 (EN 16931 Extract, Validate, Generate PDF/XML & Convert):** [rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1](https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1)
+* **FranceImmo360 API — French Real Estate Open Data (IGN BAN Geocoding, Geo-DVF Prices/m², Géorisques Hazards & ADEME DPE):** [rapidapi.com/korbenusfr/api/franceimmo360-api-real-estate-dvf-risks-dpe](https://rapidapi.com/korbenusfr/api/franceimmo360-api-real-estate-dvf-risks-dpe)
+
 ---
 
 ## License
