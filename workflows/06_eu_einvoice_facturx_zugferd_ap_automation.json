@@ -4,7 +4,7 @@
     {
       "parameters": {
         "content": "## Auto-validate & archive EU e-invoices (Factur-X / ZUGFeRD / UBL)\n\n### Who is this for?\nEuropean SMBs, Accounts Payable / Finance teams, bookkeepers, and automation integrators handling incoming **Factur-X** (France), **ZUGFeRD / XRechnung** (Germany), or **Peppol UBL 2.1** e-invoices without paying for LLM/OCR token costs.\n\n### How it works\n1. **Email ingestion:** Watches **Gmail** for `.pdf` / `.xml` attachments, splits multi-file messages into 1 binary item per invoice, and ignores signature images.\n2. **EN 16931 validation & extraction (0 LLM):** Calls `/v1/validate` and `/v1/extract` in parallel to read embedded XML and verify mandatory `BT-*` fields, VAT totals (`BR-CO-*`), EU VAT format, SIREN/SIRET Luhn, and IBAN MOD-97.\n3. **Duplicate payment guard:** Compares `seller_vat_id::invoice_number` against your **Google Sheets** AP ledger (`Compare Datasets`) and flags duplicates immediately in **Slack**.\n4. **3-way compliance routing:** Archives valid invoices in **Google Drive** + books them in **Sheets**, auto-drafts a **Gmail** supplier rejection email listing exact failing rules for invalid ones, or routes plain PDFs to manual AP review.\n\n### Prerequisites\n- **Gmail**, **Google Drive**, **Google Sheets**, and **Slack** OAuth2 credentials.\n- Free **EuroInvoice API** key on [RapidAPI](https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1) (Basic tier: 50 req/month, stateless, zero data retention).\n\n### Setup steps (5 min)\n1. Create a Google Sheet with an `Invoices` tab and headers: `invoice_key`, `status`, `compliance_score`, `standard`, `profile`, `invoice_number`, `issue_date`, `due_date`, `currency`, `seller_name`, `seller_vat_id`, `buyer_name`, `iban`, `net_total`, `vat_total`, `gross_total`, `due_payable_amount`, `error_count`, `warning_count`, `validation_notes`, `drive_file_url`, `sender_email`, `filename`, `processed_at`.\n2. Create an **HTTP Header Auth** credential (`Name: x-rapidapi-key`, `Value: YOUR_RAPIDAPI_KEY`) and assign it to both HTTP Request nodes in **Step 2**.\n3. Connect Gmail, Drive, Sheets, and Slack credentials and replace placeholder Sheet, Drive folder, and Slack channel IDs.\n4. Send a test email with a Factur-X / ZUGFeRD PDF or UBL XML attachment to verify end-to-end routing.\n\n### Customization\n- Replace Slack with Microsoft Teams or Email notifications.\n- Swap the HTTP endpoint URL if you run a self-hosted EN 16931 validator.\n- Append your ERP / accounting sync (Xero, QuickBooks, Pennylane, Odoo) after **Book Valid Invoice in AP Ledger**.",
-        "height": 1060,
+        "height": 1140,
         "width": 540,
         "color": 7
       },
@@ -145,7 +145,7 @@
     },
     {
       "parameters": {
-        "content": "👆 **Setup required (Step 4A):**\nSelect your target **Google Drive** AP archive folder in **Archive Valid Invoice to Drive** and your **Slack** channel ID.",
+        "content": "👇 **Setup required (Step 4A):**\nSelect your target **Google Drive** AP archive folder in **Archive Valid Invoice to Drive** and your **Slack** channel ID.",
         "height": 120,
         "width": 540
       },
