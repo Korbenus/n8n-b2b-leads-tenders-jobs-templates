@@ -1,0 +1,523 @@
+{
+  "name": "Auto-Enrich & Score French Real Estate Leads (DVF Prices, Géorisques & ADEME DPE) from Sheets to Slack & Gmail",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated French Real Estate Due Diligence (BAN + Geo-DVF + Géorisques + ADEME DPE)\n\nAutomatically enrich incoming French property leads from **Google Sheets** with **1 single API call** (`GET /v1/property-report` via **FranceImmo360 API** — 100% official French Open Data under Etalab 2.0, zero AI API key required):\n- **IGN Géoplateforme (BAN):** exact geocoding & INSEE commune code.\n- **DGFiP / Etalab Geo-DVF:** nearby notarized sales, median price/m² (apartments vs houses) & price-gap % vs asking price.\n- **Géorisques (BRGM):** flood risk, clay shrinkage, seismic zone, overall hazard level.\n- **ADEME DPE:** local energy label distribution (A–G) & % of F+G thermal sieves (*passoires thermiques*).\n\n### 3-Way Deterministic Deal & Risk Routing\n- **Undervalued & Low/Moderate Risk:** Logs full audit to `Enriched_Deals` → drafts a structured buyer/broker memo in **Gmail** → sends green **Slack** alert.\n- **High Hazard / Thermal Sieve Zone:** Logs warning flags (flood, high risk, or ≥ 25% F+G DPE) → sends orange **Slack** risk alert.\n- **At/Above Market:** Logs benchmark comparison cleanly in `Enriched_Deals`.\n\n### Quick Setup (3 Minutes)\n1. **FranceImmo360 API Key (Free Basic tier — 50 req/mo):** Subscribe at https://rapidapi.com/korbenusfr/api/franceimmo360-api-real-estate-dvf-risks-dpe and create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `x-rapidapi-key`\n   - **Value:** `YOUR_RAPIDAPI_KEY`\n2. **Google Sheets:** Create a spreadsheet with two tabs:\n   - `Incoming_Properties`: `listing_id`, `address`, `asking_price_eur`, `surface_m2`, `property_type`, `listing_url`, `contact_email`\n   - `Enriched_Deals`: `listing_id`, `route`, `deal_score`, `normalized_address`, `city`, `code_insee`, `asking_price_m2`, `dvf_median_m2`, `price_vs_dvf_pct`, `dvf_sales_count`, `risk_level`, `flood_risk`, `dpe_dominant`, `dpe_sieves_fg_pct`, `summary_notes`, `listing_url`, `enriched_at`\n3. **Slack & Gmail OAuth2:** Connect your workspace credentials and pick your target Slack channel.",
+        "height": 620,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-400, -320]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 1: Property Intake & Stateful Deduplication\nReads `Incoming_Properties` on a schedule (or manual run) and compares `listing_id` against `Enriched_Deals` using **Compare Datasets** so already-audited properties never consume a second API call.",
+        "height": 170,
+        "width": 660,
+        "color": 5
+      },
+      "id": "note-phase1",
+      "name": "Sticky Note — Phase 1: Intake & Dedup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [140, -240]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 2: 360° Open Data Enrichment & Deterministic Scoring\nCalls `GET /v1/property-report` on **FranceImmo360 API** (`franceimmo360-api-real-estate-dvf-risks-dpe.p.rapidapi.com`), computes asking €/m² vs DVF median €/m², evaluates Géorisques & ADEME F+G ratio, and assigns a 0–100 `deal_score` + route.",
+        "height": 170,
+        "width": 640,
+        "color": 6
+      },
+      "id": "note-phase2",
+      "name": "Sticky Note — Phase 2: Enrichment & Scoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [860, -240]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 3: 3-Way Deal & Risk Routing\n- **Opportunity (`UNDERVALUED_OPPORTUNITY`):** Log to Sheets → Draft Gmail memo → Slack opportunity alert.\n- **Risk Alert (`RISK_OR_DPE_WARNING`):** Log to Sheets → Slack hazard / DPE warning.\n- **Market / Overpriced (`MARKET_OR_OVERPRICED`):** Log cleanly to Sheets.",
+        "height": 170,
+        "width": 760,
+        "color": 7
+      },
+      "id": "note-phase3",
+      "name": "Sticky Note — Phase 3: Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1560, -240]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 120]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Incoming_Properties",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-incoming",
+      "name": "Read Incoming Properties",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [380, 40],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Enriched_Deals",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-existing",
+      "name": "Read Already Enriched Deals",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [380, 220],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "listing_id",
+              "field2": "listing_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "compare-dedup",
+      "name": "Deduplicate New Listings",
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [620, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = [];\n\nfor (const item of $input.all()) {\n  const row = item.json || {};\n  const address = String(row.address || '').trim();\n  const listingId = String(row.listing_id || '').trim();\n  if (!address || !listingId) continue;\n\n  const askingPrice = Number(row.asking_price_eur || 0);\n  const surfaceM2 = Number(row.surface_m2 || 0);\n  const askingPriceM2 = askingPrice > 0 && surfaceM2 > 0 ? Math.round(askingPrice / surfaceM2) : null;\n\n  output.push({\n    json: {\n      listing_id: listingId,\n      address,\n      asking_price_eur: Number.isFinite(askingPrice) ? askingPrice : 0,\n      surface_m2: Number.isFinite(surfaceM2) ? surfaceM2 : 0,\n      asking_price_m2: askingPriceM2,\n      property_type: String(row.property_type || 'Appartement').trim(),\n      listing_url: String(row.listing_url || '').trim(),\n      contact_email: String(row.contact_email || '').trim()\n    }\n  });\n}\n\nreturn output;"
+      },
+      "id": "code-prepare-input",
+      "name": "Normalize New Listings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 120]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://franceimmo360-api-real-estate-dvf-risks-dpe.p.rapidapi.com/v1/property-report",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "address",
+              "value": "={{ $json.address }}"
+            },
+            {
+              "name": "radius_m",
+              "value": "800"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-host",
+              "value": "franceimmo360-api-real-estate-dvf-risks-dpe.p.rapidapi.com"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-franceimmo360",
+      "name": "Fetch FranceImmo360 360° Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 120],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_RAPIDAPI_HEADER_CREDENTIAL",
+          "name": "RapidAPI Key (FranceImmo360)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputs = $input.all();\nconst originals = $('Normalize New Listings').all();\nconst results = [];\n\nfor (let i = 0; i < inputs.length; i++) {\n  const report = inputs[i].json || {};\n  const orig = (originals[i] && originals[i].json) || {};\n\n  if (report.error || !report.location) {\n    results.push({\n      json: {\n        listing_id: orig.listing_id || 'UNKNOWN',\n        route: 'RISK_OR_DPE_WARNING',\n        deal_score: 0,\n        normalized_address: orig.address || '',\n        city: '',\n        code_insee: '',\n        asking_price_m2: orig.asking_price_m2,\n        dvf_median_m2: null,\n        price_vs_dvf_pct: null,\n        dvf_sales_count: 0,\n        risk_level: 'unknown',\n        flood_risk: false,\n        dpe_dominant: '',\n        dpe_sieves_fg_pct: null,\n        summary_notes: `API error: ${report.message || report.error || 'Address not resolved'}`,\n        listing_url: orig.listing_url || '',\n        contact_email: orig.contact_email || '',\n        enriched_at: new Date().toISOString()\n      }\n    });\n    continue;\n  }\n\n  const loc = report.location;\n  const mp = report.market_prices || {};\n  const risks = report.risks || {};\n  const dpe = report.energy_dpe || {};\n\n  const isHouse = String(orig.property_type || '').toLowerCase().includes('maison');\n  const typedMedian = isHouse ? mp.by_type?.houses?.median_price_m2 : mp.by_type?.apartments?.median_price_m2;\n  const dvfMedian = typedMedian || mp.median_price_m2 || null;\n  const askingM2 = orig.asking_price_m2;\n\n  let priceGapPct = null;\n  if (askingM2 && dvfMedian && dvfMedian > 0) {\n    priceGapPct = Math.round(((askingM2 - dvfMedian) / dvfMedian) * 1000) / 10;\n  }\n\n  const riskLevel = String(risks.overall_level || 'unknown').toLowerCase();\n  const floodRisk = Boolean(risks.highlights?.flood_risk);\n  const sievesPct = typeof dpe.energy_sieves_fg_pct === 'number' ? dpe.energy_sieves_fg_pct : null;\n\n  // Deterministic deal & vigilance score (0..100)\n  let score = 60;\n  if (priceGapPct !== null) {\n    if (priceGapPct <= -15) score += 25;\n    else if (priceGapPct <= -8) score += 15;\n    else if (priceGapPct <= 0) score += 5;\n    else if (priceGapPct >= 15) score -= 20;\n    else if (priceGapPct >= 8) score -= 10;\n  }\n  if (riskLevel === 'high') score -= 25;\n  else if (riskLevel === 'elevated') score -= 12;\n  if (floodRisk) score -= 10;\n  if (sievesPct !== null && sievesPct >= 30) score -= 10;\n  else if (sievesPct !== null && sievesPct <= 15) score += 5;\n  score = Math.max(0, Math.min(100, score));\n\n  const notes = [];\n  if (priceGapPct !== null) {\n    notes.push(`Asking ${askingM2} EUR/m² vs DVF median ${dvfMedian} EUR/m² (${priceGapPct > 0 ? '+' : ''}${priceGapPct}%)`);\n  }\n  notes.push(`Hazards: ${riskLevel}${floodRisk ? ' (flood zone)' : ''}`);\n  if (sievesPct !== null) {\n    notes.push(`DPE dominant ${dpe.dominant_label || '?'}, F+G sieves ${sievesPct}%`);\n  }\n\n  let route = 'MARKET_OR_OVERPRICED';\n  if (riskLevel === 'high' || floodRisk || (sievesPct !== null && sievesPct >= 30)) {\n    route = 'RISK_OR_DPE_WARNING';\n  } else if (priceGapPct !== null && priceGapPct <= -8 && score >= 70) {\n    route = 'UNDERVALUED_OPPORTUNITY';\n  }\n\n  results.push({\n    json: {\n      listing_id: orig.listing_id,\n      route,\n      deal_score: score,\n      normalized_address: loc.label || orig.address,\n      city: loc.city || '',\n      code_insee: loc.code_insee || '',\n      asking_price_m2: askingM2,\n      dvf_median_m2: dvfMedian,\n      price_vs_dvf_pct: priceGapPct,\n      dvf_sales_count: mp.transaction_count || 0,\n      risk_level: riskLevel,\n      flood_risk: floodRisk,\n      dpe_dominant: dpe.dominant_label || '',\n      dpe_sieves_fg_pct: sievesPct,\n      summary_notes: notes.join(' | '),\n      listing_url: orig.listing_url || '',\n      contact_email: orig.contact_email || '',\n      enriched_at: new Date().toISOString()\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "code-score-deal",
+      "name": "Compute DVF Gap, Risk & Deal Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 120]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "UNDERVALUED_OPPORTUNITY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Opportunity"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "RISK_OR_DPE_WARNING",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Risk Warning"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch-route",
+      "name": "Route by Deal & Risk Signal",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1580, 120]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Enriched_Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "sheets-log-opp",
+      "name": "Log Opportunity to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1840, -40],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Property Due Diligence — ' + $json.normalized_address + ' (Score ' + $json.deal_score + '/100)' }}",
+        "message": "={{ 'Hello,\\n\\nAutomated French Open Data due diligence summary for ' + $json.normalized_address + ':\\n- Asking price/m²: ' + $json.asking_price_m2 + ' EUR/m²\\n- Local DVF median: ' + $json.dvf_median_m2 + ' EUR/m² (' + $json.price_vs_dvf_pct + '% vs market across ' + $json.dvf_sales_count + ' sales)\\n- Géorisques hazard level: ' + $json.risk_level + '\\n- ADEME DPE area dominant label: ' + $json.dpe_dominant + ' (F+G sieves: ' + $json.dpe_sieves_fg_pct + '%)\\n- Listing: ' + $json.listing_url + '\\n\\nReady for visit / offer follow-up.' }}",
+        "options": {
+          "sendTo": "={{ $json.contact_email }}"
+        }
+      },
+      "id": "gmail-draft-opp",
+      "name": "Draft Buyer Follow-Up in Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2080, -40],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ ':green_circle: *Undervalued Property Found (Score ' + $json.deal_score + '/100)*\\n*Address:* ' + $json.normalized_address + '\\n*Audit:* ' + $json.summary_notes + '\\n*URL:* ' + $json.listing_url }}",
+        "otherOptions": {}
+      },
+      "id": "slack-opp",
+      "name": "Notify Opportunity on Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [2320, -40],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Enriched_Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "sheets-log-risk",
+      "name": "Log Risk Warning to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1840, 140],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ ':warning: *Property Risk / DPE Warning (Score ' + $json.deal_score + '/100)*\\n*Address:* ' + $json.normalized_address + '\\n*Audit:* ' + $json.summary_notes + '\\n*URL:* ' + $json.listing_url }}",
+        "otherOptions": {}
+      },
+      "id": "slack-risk",
+      "name": "Notify Risk Warning on Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [2080, 140],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Enriched_Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "sheets-log-market",
+      "name": "Archive Market-Priced Deal to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1840, 320],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 6 Hours": {
+      "main": [
+        [
+          { "node": "Read Incoming Properties", "type": "main", "index": 0 },
+          { "node": "Read Already Enriched Deals", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Incoming Properties": {
+      "main": [
+        [
+          { "node": "Deduplicate New Listings", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Already Enriched Deals": {
+      "main": [
+        [
+          { "node": "Deduplicate New Listings", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Deduplicate New Listings": {
+      "main": [
+        [
+          { "node": "Normalize New Listings", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Normalize New Listings": {
+      "main": [
+        [
+          { "node": "Fetch FranceImmo360 360° Report", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch FranceImmo360 360° Report": {
+      "main": [
+        [
+          { "node": "Compute DVF Gap, Risk & Deal Score", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Compute DVF Gap, Risk & Deal Score": {
+      "main": [
+        [
+          { "node": "Route by Deal & Risk Signal", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Route by Deal & Risk Signal": {
+      "main": [
+        [
+          { "node": "Log Opportunity to Sheets", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Log Risk Warning to Sheets", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Archive Market-Priced Deal to Sheets", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Log Opportunity to Sheets": {
+      "main": [
+        [
+          { "node": "Draft Buyer Follow-Up in Gmail", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Draft Buyer Follow-Up in Gmail": {
+      "main": [
+        [
+          { "node": "Notify Opportunity on Slack", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Log Risk Warning to Sheets": {
+      "main": [
+        [
+          { "node": "Notify Risk Warning on Slack", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

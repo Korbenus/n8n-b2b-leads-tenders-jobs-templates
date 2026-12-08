@@ -15,13 +15,15 @@ Every workflow uses **100% built-in n8n nodes** (zero community nodes to install
 
 Import any JSON file directly into **n8n** (`Workflows → Import from File`), add your free Apify API token (`HTTP Header Auth`: `Authorization: Bearer YOUR_APIFY_TOKEN`), connect Google Sheets & Slack, and activate.
 
-| # | Workflow Template (JSON) | Best For / Use Case | Powered By (Apify Actors) |
+| # | Workflow Template (JSON) | Best For / Use Case | Powered By |
 | :-: | :--- | :--- | :--- |
 | **1** | [`01_funded_us_startups_sec_yc_crm.json`](./workflows/01_funded_us_startups_sec_yc_crm.json) | **Weekly US Funded Startups & Hiring YC Leads → CRM & Slack** | [SEC Form D Funded Startups](https://apify.com/korbenus/us-funded-startups-sec-form-d-scraper) · [Y Combinator Startups & Contacts](https://apify.com/korbenus/yc-startups-leads-contacts-scraper) |
 | **2** | [`02_eu_us_public_tenders_govcon_radar.json`](./workflows/02_eu_us_public_tenders_govcon_radar.json) | **Daily EU TED (27 Countries) & US Federal Contracts Radar → CRM & Slack** | [EU TED Public Tenders API v3](https://apify.com/korbenus/eu-ted-public-tenders-scraper) · [US Federal Contracts (USAspending.gov)](https://apify.com/korbenus/us-federal-contracts-usaspending-scraper) |
 | **3** | [`03_clinical_trials_pharma_sponsor_leads.json`](./workflows/03_clinical_trials_pharma_sponsor_leads.json) | **Weekly ClinicalTrials.gov Pharma & Biotech Leads (Tier A/B Scoring, Direct Emails)** | [ClinicalTrials.gov Pharma Leads API](https://apify.com/korbenus/clinical-trials-pharma-leads-scraper) |
 | **4** | [`04_france_b2b_bodacc_boamp_sirene_crm.json`](./workflows/04_france_b2b_bodacc_boamp_sirene_crm.json) | **Pappers API Alternative: Daily France BODACC Creations/M&A + BOAMP Tenders + INSEE SIRENE** | [Pappers, BODACC & BOAMP Scraper (France B2B)](https://apify.com/korbenus/france-b2b-leads-legal-signals) |
 | **5** | [`05_france_hiring_signals_wttj_hellowork_sirene_crm.json`](./workflows/05_france_hiring_signals_wttj_hellowork_sirene_crm.json) | **Daily France Hiring Signals + INSEE SIREN, VAT & Executives (3 Job Boards in Parallel)** | [Welcome to the Jungle](https://apify.com/korbenus/welcome-to-the-jungle-jobs-scraper) · [HelloWork](https://apify.com/korbenus/hellowork-jobs-scraper) · [France Travail](https://apify.com/korbenus/france-travail-jobs-scraper) |
+| **6** | [`06_eu_einvoice_facturx_zugferd_ap_automation.json`](./workflows/06_eu_einvoice_facturx_zugferd_ap_automation.json) | **EU E-Invoice Compliance & AP Pipeline (Factur-X / ZUGFeRD / Peppol UBL 2.1, Zero LLM Cost)** | [EuroInvoice API (RapidAPI)](https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1) |
+| **7** | [`07_france_real_estate_dvf_dpe_risks_enrichment.json`](./workflows/07_france_real_estate_dvf_dpe_risks_enrichment.json) | **French Real Estate Due Diligence (IGN BAN + Geo-DVF Prices/m² + Géorisques + ADEME DPE)** | [FranceImmo360 API (RapidAPI)](https://rapidapi.com/korbenusfr/api/franceimmo360-api-real-estate-dvf-risks-dpe) |
 
 ---
 
