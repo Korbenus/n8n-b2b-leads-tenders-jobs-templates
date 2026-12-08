@@ -1,0 +1,767 @@
+{
+  "name": "Auto-Validate, Deduplicate & Archive EU E-Invoices (Factur-X, ZUGFeRD & UBL) from Gmail to Drive, Sheets & Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated EU E-Invoice Compliance & AP Pipeline (Factur-X / ZUGFeRD / Peppol UBL 2.1)\n\nAutomatically process incoming **European electronic invoices** (hybrid **Factur-X / ZUGFeRD PDF/A-3** or **CII / Peppol UBL 2.1 XML**) arriving in **Gmail**, validate every document against **EN 16931** business rules (mandatory fields, VAT math, EU VAT format, SIREN/SIRET Luhn, IBAN MOD-97), prevent duplicate payments via stateful **Google Sheets** checks, and route each invoice into 3 paths:\n- **Compliant (`EN 16931 Valid`):** Renames & archives the original file to **Google Drive**, books full accounting fields (VAT ID, IBAN, net/VAT/gross totals, due date) in **Google Sheets**, and notifies Finance on **Slack**.\n- **Non-Compliant (`EN 16931 Errors`):** Logs the compliance failure, **auto-drafts a Gmail rejection email** to the supplier listing every exact violated `BT-*` / `BR-CO-*` rule, and alerts AP on **Slack**.\n- **Non-E-Invoice PDF (`No Embedded XML`):** Routes cleanly to manual AP review.\n\n### Quick Setup (4 Minutes)\n1. **EuroInvoice API Key (Free Basic tier — 50 req/mo):** Subscribe at https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1 and create an **HTTP Header Auth** credential in n8n:\n   - **Name:** `x-rapidapi-key`\n   - **Value:** `YOUR_RAPIDAPI_KEY`\n2. **Gmail, Google Drive, Google Sheets & Slack OAuth2:** Connect your workspace credentials.\n3. **Google Sheets Ledger:** Create a sheet with an `Invoices` tab and headers: `invoice_key`, `status`, `compliance_score`, `standard`, `profile`, `invoice_number`, `issue_date`, `due_date`, `currency`, `seller_name`, `seller_vat_id`, `buyer_name`, `iban`, `net_total`, `vat_total`, `gross_total`, `due_payable_amount`, `error_count`, `warning_count`, `validation_notes`, `drive_file_url`, `sender_email`, `filename`, `processed_at`.\n4. **Google Drive Folder:** Select your target Accounts Payable archive folder in **Archive Valid Invoice to Drive**.",
+        "height": 620,
+        "width": 470,
+        "color": 4
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-380, -340]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 1: Gmail Ingestion & Attachment Splitting\nWatches incoming emails with PDF or XML attachments, splits multi-file messages into 1 binary item per invoice (`data`), and ignores signature images (`.png`/`.jpg`).",
+        "height": 170,
+        "width": 620,
+        "color": 5
+      },
+      "id": "note-phase1",
+      "name": "Sticky Note — Phase 1: Email Ingestion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, -240]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 2: Parallel EN 16931 Validation & Structured Extraction\nSends each binary PDF/XML in parallel to `/v1/validate` (compliance score + rule-by-rule errors) and `/v1/extract` (seller VAT, IBAN, totals, due date), then merges both responses while keeping the original binary for Drive archiving.",
+        "height": 180,
+        "width": 620,
+        "color": 6
+      },
+      "id": "note-phase2",
+      "name": "Sticky Note — Phase 2: Validation & Extraction",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [840, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 3: Stateful Duplicate Payment Guard\nReads already-booked `invoice_key` (`seller_vat_id::invoice_number`) rows from your AP ledger (`alwaysOutputData: true`) and uses **Compare Datasets** to stop duplicate invoices with an immediate Slack fraud/duplicate alert.",
+        "height": 180,
+        "width": 600,
+        "color": 3
+      },
+      "id": "note-phase3",
+      "name": "Sticky Note — Phase 3: Duplicate Guard",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1520, -290]
+    },
+    {
+      "parameters": {
+        "content": "### Phase 4: 3-Way EN 16931 Compliance Routing\n- **Valid EN 16931:** Archive renamed PDF/XML in Drive → Book in Sheets → Slack confirmation.\n- **Invalid EN 16931:** Book rejection → Draft supplier rejection email in Gmail listing exact rule IDs → Slack alert.\n- **Non-E-Invoice PDF:** Log for manual review → Slack alert.",
+        "height": 190,
+        "width": 940,
+        "color": 7
+      },
+      "id": "note-phase4",
+      "name": "Sticky Note — Phase 4: Compliance Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2180, -330]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment (filename:pdf OR filename:xml)"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "gmail-trigger",
+      "name": "Watch Incoming Invoice Emails",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [180, 120],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = [];\n\nfor (const item of $input.all()) {\n  const msg = item.json || {};\n  const binaries = item.binary || {};\n  const fromHeader = String(msg.from?.value?.[0]?.address || msg.from?.text || msg.from || '').trim();\n  const emailMatch = fromHeader.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,12}/);\n  const senderEmail = emailMatch ? emailMatch[0].toLowerCase() : '';\n  const subject = String(msg.subject || 'Incoming Invoice');\n  const messageId = String(msg.id || '');\n\n  for (const [key, bin] of Object.entries(binaries)) {\n    const fname = String(bin.fileName || `${key}.bin`);\n    const mime = String(bin.mimeType || '').toLowerCase();\n    const lowerName = fname.toLowerCase();\n    const isInvoiceFile = lowerName.endsWith('.pdf') || lowerName.endsWith('.xml') || mime.includes('pdf') || mime.includes('xml');\n    if (!isInvoiceFile) continue;\n\n    output.push({\n      json: {\n        gmail_message_id: messageId,\n        sender_email: senderEmail,\n        email_subject: subject,\n        filename: fname,\n        mime_type: mime || (lowerName.endsWith('.xml') ? 'application/xml' : 'application/pdf'),\n        attachment_key: key\n      },\n      binary: {\n        data: bin\n      }\n    });\n  }\n}\n\nreturn output;"
+      },
+      "id": "code-split-attachments",
+      "name": "Split PDF & XML Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-fname",
+              "leftValue": "={{ $json.filename }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-invoice-files",
+      "name": "Filter Valid Invoice Files",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://euroinvoice-api-factur-x-zugferd-ubl1.p.rapidapi.com/v1/validate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-host",
+              "value": "euroinvoice-api-factur-x-zugferd-ubl1.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-validate",
+      "name": "Validate EN 16931 Compliance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, -40],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_RAPIDAPI_KEY_CREDENTIAL",
+          "name": "EuroInvoice RapidAPI Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://euroinvoice-api-factur-x-zugferd-ubl1.p.rapidapi.com/v1/extract",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-host",
+              "value": "euroinvoice-api-factur-x-zugferd-ubl1.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-extract",
+      "name": "Extract Structured Invoice JSON",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 180],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_RAPIDAPI_KEY_CREDENTIAL",
+          "name": "EuroInvoice RapidAPI Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "merge-api-results",
+      "name": "Merge Validation & Extraction",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1160, 60]
+    },
+    {
+      "parameters": {
+        "jsCode": "const originals = $('Filter Valid Invoice Files').all();\nconst merged = $input.all();\nconst nowIso = new Date().toISOString().slice(0, 10);\n\nreturn merged.map((item, idx) => {\n  const origItem = originals[idx] || { json: {}, binary: {} };\n  const orig = origItem.json || {};\n  const m = item.json || {};\n\n  const inv = m.invoice || {};\n  const summary = m.summary || {};\n  const hasApiError = Boolean(m.error) && !inv.invoice_number && !summary.invoice_number;\n  const errors = Array.isArray(m.errors) ? m.errors : [];\n  const warnings = Array.isArray(m.warnings) ? m.warnings : [];\n  const isValid = !hasApiError && m.valid === true && errors.length === 0;\n\n  const invoiceNumber = String(inv.invoice_number || summary.invoice_number || orig.filename || `UNKNOWN-${idx}`);\n  const sellerName = String(inv.seller?.name || summary.seller_name || 'Unknown Supplier');\n  const sellerVat = String(inv.seller?.vat_id || inv.seller?.legal_registration_id || '');\n  const buyerName = String(inv.buyer?.name || summary.buyer_name || '');\n  const issueDate = String(inv.issue_date || summary.issue_date || nowIso);\n  const dueDate = String(inv.due_date || '');\n  const currency = String(inv.currency || summary.currency || 'EUR');\n  const iban = String(inv.payment_means?.iban || '');\n  const netTotal = inv.totals?.tax_basis_total ?? '';\n  const vatTotal = inv.totals?.tax_total ?? '';\n  const grossTotal = inv.totals?.grand_total ?? summary.grand_total ?? '';\n  const duePayable = inv.totals?.due_payable_amount ?? summary.due_payable_amount ?? grossTotal;\n\n  const safeSeller = sellerName.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 32) || 'Supplier';\n  const safeInv = invoiceNumber.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 32) || 'Invoice';\n  const ext = String(orig.filename || '').toLowerCase().endsWith('.xml') ? 'xml' : 'pdf';\n  const invoiceKey = `${(sellerVat || safeSeller).toUpperCase()}::${invoiceNumber.toUpperCase()}`;\n\n  const routeCategory = hasApiError\n    ? 'manual_review'\n    : (isValid ? 'compliant' : 'non_compliant');\n\n  const errorBullets = errors.map((e) => `- [${e.rule_id || 'EN16931'}] ${e.field || 'document'}: ${e.message || ''}`).join('\\n');\n  const warningBullets = warnings.map((w) => `- [${w.rule_id || 'WARN'}] ${w.field || ''}: ${w.message || ''}`).join('\\n');\n\n  return {\n    json: {\n      invoice_key: invoiceKey,\n      route_category: routeCategory,\n      status: isValid ? 'Approved — EN 16931 Valid' : (hasApiError ? 'Manual Review — No Embedded XML' : 'Rejected — EN 16931 Errors'),\n      compliance_score: hasApiError ? 0 : Number(m.score ?? 0),\n      standard: String(m.standard || ''),\n      profile: String(m.profile || ''),\n      invoice_number: invoiceNumber,\n      issue_date: issueDate,\n      due_date: dueDate,\n      currency,\n      seller_name: sellerName,\n      seller_vat_id: sellerVat,\n      buyer_name: buyerName,\n      iban,\n      net_total: netTotal,\n      vat_total: vatTotal,\n      gross_total: grossTotal,\n      due_payable_amount: duePayable,\n      error_count: errors.length,\n      warning_count: warnings.length,\n      validation_notes: hasApiError ? String(m.message || 'Standard PDF without Factur-X/ZUGFeRD XML') : (errorBullets || warningBullets || 'All EN 16931 checks passed'),\n      error_bullets: errorBullets,\n      archive_filename: `${issueDate}_${safeSeller}_${safeInv}.${ext}`,\n      sender_email: String(orig.sender_email || inv.seller?.email || ''),\n      email_subject: String(orig.email_subject || ''),\n      gmail_message_id: String(orig.gmail_message_id || ''),\n      filename: String(orig.filename || ''),\n      processed_at: nowIso\n    },\n    binary: origItem.binary || {}\n  };\n});"
+      },
+      "id": "code-normalize-ap",
+      "name": "Build Unified AP Record + Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 60]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "sheets-read-ledger",
+      "name": "Read Existing AP Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1380, 320],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "invoice_key",
+              "field2": "invoice_key"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "compare-duplicates",
+      "name": "Detect Duplicate Invoices",
+      "type": "n8n-nodes-base.compareDatasets",
+      "typeVersion": 2.3,
+      "position": [1660, 120]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=🛑 *DUPLICATE INVOICE BLOCKED*\n• *Supplier:* {{ $json.seller_name }} ({{ $json.seller_vat_id || 'N/A' }})\n• *Invoice #:* `{{ $json.invoice_number }}` · *Amount:* *{{ $json.gross_total }} {{ $json.currency }}*\n• *Key:* `{{ $json.invoice_key }}` already exists in the AP ledger.\n• *Sender:* {{ $json.sender_email }} (`{{ $json.filename }}`)",
+        "otherOptions": {}
+      },
+      "id": "slack-duplicate",
+      "name": "Alert Duplicate Invoice (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1940, 340],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-compliant",
+                    "leftValue": "={{ $json.route_category }}",
+                    "rightValue": "compliant",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Compliant (EN 16931)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-invalid",
+                    "leftValue": "={{ $json.route_category }}",
+                    "rightValue": "non_compliant",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Non-Compliant (Errors)"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "allMatchingOutputs": false
+        }
+      },
+      "id": "switch-compliance",
+      "name": "Route by EN 16931 Compliance",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1940, 60]
+    },
+    {
+      "parameters": {
+        "name": "={{ $json.archive_filename }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "drive-archive",
+      "name": "Archive Valid Invoice to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [2240, -140],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_DRIVE_CREDENTIAL",
+          "name": "Google Drive Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const sourceRows = $('Route by EN 16931 Compliance').all(0);\nconst driveRows = $input.all();\n\nreturn driveRows.map((dItem, idx) => {\n  const src = (sourceRows[idx] && sourceRows[idx].json) ? sourceRows[idx].json : {};\n  const d = dItem.json || {};\n  return {\n    json: {\n      invoice_key: src.invoice_key || '',\n      status: src.status || 'Approved — EN 16931 Valid',\n      compliance_score: src.compliance_score ?? 100,\n      standard: src.standard || '',\n      profile: src.profile || '',\n      invoice_number: src.invoice_number || '',\n      issue_date: src.issue_date || '',\n      due_date: src.due_date || '',\n      currency: src.currency || 'EUR',\n      seller_name: src.seller_name || '',\n      seller_vat_id: src.seller_vat_id || '',\n      buyer_name: src.buyer_name || '',\n      iban: src.iban || '',\n      net_total: src.net_total ?? '',\n      vat_total: src.vat_total ?? '',\n      gross_total: src.gross_total ?? '',\n      due_payable_amount: src.due_payable_amount ?? '',\n      error_count: 0,\n      warning_count: src.warning_count ?? 0,\n      validation_notes: src.validation_notes || 'All EN 16931 checks passed',\n      drive_file_url: String(d.webViewLink || ''),\n      sender_email: src.sender_email || '',\n      filename: src.archive_filename || src.filename || '',\n      processed_at: src.processed_at || new Date().toISOString().slice(0, 10)\n    }\n  };\n});"
+      },
+      "id": "code-attach-drive-url",
+      "name": "Attach Drive Archive Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2480, -140]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["invoice_key"]
+        },
+        "options": {}
+      },
+      "id": "sheets-book-valid",
+      "name": "Book Valid Invoice in AP Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2720, -140],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=✅ *EN 16931 E-Invoice Approved & Archived*\n• *Supplier:* *{{ $json.seller_name }}* (VAT: `{{ $json.seller_vat_id || 'N/A' }}`)\n• *Invoice #:* `{{ $json.invoice_number }}` · *Format:* {{ $json.standard }} / {{ $json.profile }} (Score: *{{ $json.compliance_score }}/100*)\n• *Total Due:* *{{ $json.due_payable_amount }} {{ $json.currency }}* (Net: {{ $json.net_total }} · VAT: {{ $json.vat_total }}) · *Due:* {{ $json.due_date || 'N/A' }}\n• *IBAN:* `{{ $json.iban ? ('****' + $json.iban.slice(-4)) : 'Not provided' }}`\n• *Archive:* <{{ $json.drive_file_url }}|Open in Google Drive>",
+        "otherOptions": {}
+      },
+      "id": "slack-valid",
+      "name": "Notify Finance — Invoice Approved",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2960, -140],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["invoice_key"]
+        },
+        "options": {}
+      },
+      "id": "sheets-book-invalid",
+      "name": "Log Rejected Invoice in Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2240, 100],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-sender",
+              "leftValue": "={{ $json.sender_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-has-sender",
+      "name": "Has Supplier Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2500, 40]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "=Action Required: E-Invoice #{{ $json.invoice_number }} Failed EN 16931 Compliance",
+        "message": "=Hello {{ $json.seller_name }} Billing Team,\n\nWe received invoice #{{ $json.invoice_number }} ({{ $json.filename }}), however it did not pass automated European EN 16931 e-invoicing compliance validation (Score: {{ $json.compliance_score }}/100).\n\nValidation errors detected:\n{{ $json.error_bullets || $json.validation_notes }}\n\nCould you please reissue a compliant Factur-X, ZUGFeRD, or Peppol UBL 2.1 invoice addressing the items above so we can schedule payment promptly?\n\nBest regards,\nAccounts Payable Team",
+        "options": {
+          "sendTo": "={{ $json.sender_email }}"
+        }
+      },
+      "id": "gmail-reject-draft",
+      "name": "Draft Supplier Rejection in Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2760, 20],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL",
+          "name": "Gmail Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=⚠️ *EN 16931 Compliance Failure — Gmail Rejection Drafted*\n• *Supplier:* {{ $json.seller_name }} (`{{ $json.sender_email }}`)\n• *Invoice #:* `{{ $json.invoice_number }}` · *Score:* {{ $json.compliance_score }}/100 ({{ $json.error_count }} errors)\n• *Errors:*\n{{ $json.error_bullets || $json.validation_notes }}",
+        "otherOptions": {}
+      },
+      "id": "slack-invalid",
+      "name": "Alert AP — Compliance Failure",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2500, 200],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Invoices",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["invoice_key"]
+        },
+        "options": {}
+      },
+      "id": "sheets-manual",
+      "name": "Log Manual Review in Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2240, 340],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=📄 *Manual AP Review Needed (Non-E-Invoice PDF)*\n• *File:* `{{ $json.filename }}` from `{{ $json.sender_email }}`\n• *Subject:* {{ $json.email_subject }}\n• *Reason:* {{ $json.validation_notes }}",
+        "otherOptions": {}
+      },
+      "id": "slack-manual",
+      "name": "Alert AP — Manual Review Needed",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2500, 340],
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Watch Incoming Invoice Emails": {
+      "main": [
+        [
+          { "node": "Split PDF & XML Attachments", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Split PDF & XML Attachments": {
+      "main": [
+        [
+          { "node": "Filter Valid Invoice Files", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Filter Valid Invoice Files": {
+      "main": [
+        [
+          { "node": "Validate EN 16931 Compliance", "type": "main", "index": 0 },
+          { "node": "Extract Structured Invoice JSON", "type": "main", "index": 0 },
+          { "node": "Read Existing AP Ledger", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Validate EN 16931 Compliance": {
+      "main": [
+        [
+          { "node": "Merge Validation & Extraction", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Extract Structured Invoice JSON": {
+      "main": [
+        [
+          { "node": "Merge Validation & Extraction", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Merge Validation & Extraction": {
+      "main": [
+        [
+          { "node": "Build Unified AP Record + Binary", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Build Unified AP Record + Binary": {
+      "main": [
+        [
+          { "node": "Detect Duplicate Invoices", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read Existing AP Ledger": {
+      "main": [
+        [
+          { "node": "Detect Duplicate Invoices", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Detect Duplicate Invoices": {
+      "main": [
+        [
+          { "node": "Route by EN 16931 Compliance", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Alert Duplicate Invoice (Slack)", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Alert Duplicate Invoice (Slack)", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Route by EN 16931 Compliance": {
+      "main": [
+        [
+          { "node": "Archive Valid Invoice to Drive", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Log Rejected Invoice in Ledger", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Log Manual Review in Ledger", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Archive Valid Invoice to Drive": {
+      "main": [
+        [
+          { "node": "Attach Drive Archive Link", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Attach Drive Archive Link": {
+      "main": [
+        [
+          { "node": "Book Valid Invoice in AP Ledger", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Book Valid Invoice in AP Ledger": {
+      "main": [
+        [
+          { "node": "Notify Finance — Invoice Approved", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Log Rejected Invoice in Ledger": {
+      "main": [
+        [
+          { "node": "Has Supplier Email?", "type": "main", "index": 0 },
+          { "node": "Alert AP — Compliance Failure", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Has Supplier Email?": {
+      "main": [
+        [
+          { "node": "Draft Supplier Rejection in Gmail", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Log Manual Review in Ledger": {
+      "main": [
+        [
+          { "node": "Alert AP — Manual Review Needed", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}
