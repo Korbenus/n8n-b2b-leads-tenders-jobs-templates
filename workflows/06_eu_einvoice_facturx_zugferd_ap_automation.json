@@ -3,113 +3,159 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Auto-Validate & Archive EU E-Invoices (Factur-X, ZUGFeRD & Peppol UBL)\n\n### How it works\n1. **Email ingestion:** Watches **Gmail** for incoming `.pdf` and `.xml` attachments, splits multi-file messages into one item per invoice, and skips logos/signatures.\n2. **EN 16931 validation & extraction (zero LLM/OCR):** Sends each file in parallel to **EuroInvoice API** (`/v1/validate` & `/v1/extract`) to read the embedded XML (`Factur-X`, `ZUGFeRD`, `UBL 2.1`) and check mandatory fields, VAT math (`BR-CO-*`), EU VAT IDs, French SIREN/SIRET, and IBAN MOD-97.\n3. **Duplicate payment guard:** Compares `seller_vat_id::invoice_number` against your **Google Sheets** AP ledger via **Compare Datasets** and alerts **Slack** immediately on duplicates.\n4. **3-way compliance routing:** Archives valid invoices in **Google Drive** + books them in **Sheets**, auto-drafts a supplier rejection email in **Gmail** with exact rule errors for invalid ones, or routes plain PDFs to manual review.\n\n### Setup\n1. **EuroInvoice API credential (Free Basic tier):** Subscribe on [RapidAPI](https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1) and create an **HTTP Header Auth** credential (`Name: x-rapidapi-key`, `Value: YOUR_RAPIDAPI_KEY`).\n2. **Workspace credentials:** Connect **Gmail**, **Google Drive**, **Google Sheets**, and **Slack** OAuth2.\n3. **Google Sheets ledger:** Create an `Invoices` tab with columns: `invoice_key`, `status`, `compliance_score`, `standard`, `profile`, `invoice_number`, `issue_date`, `due_date`, `currency`, `seller_name`, `seller_vat_id`, `buyer_name`, `iban`, `net_total`, `vat_total`, `gross_total`, `due_payable_amount`, `error_count`, `warning_count`, `validation_notes`, `drive_file_url`, `sender_email`, `filename`, `processed_at`.\n4. **Archive folder & Slack channel:** Select your Drive AP folder and Slack channel IDs.\n\n### Customization\n- Refine the **Gmail** search filter (e.g. `to:ap@yourdomain.com`) to narrow ingestion.\n- Swap the HTTP Request URL if you run a self-hosted EN 16931 validator.\n- Append your accounting/ERP node (Xero, QuickBooks, Pennylane) after **Book Valid Invoice in AP Ledger**.",
-        "height": 860,
-        "width": 490
+        "content": "## Auto-validate & archive EU e-invoices (Factur-X / ZUGFeRD / UBL)\n\n### Who is this for?\nEuropean SMBs, Accounts Payable / Finance teams, bookkeepers, and automation integrators handling incoming **Factur-X** (France), **ZUGFeRD / XRechnung** (Germany), or **Peppol UBL 2.1** e-invoices without paying for LLM/OCR token costs.\n\n### How it works\n1. **Email ingestion:** Watches **Gmail** for `.pdf` / `.xml` attachments, splits multi-file messages into 1 binary item per invoice, and ignores signature images.\n2. **EN 16931 validation & extraction (0 LLM):** Calls `/v1/validate` and `/v1/extract` in parallel to read embedded XML and verify mandatory `BT-*` fields, VAT totals (`BR-CO-*`), EU VAT format, SIREN/SIRET Luhn, and IBAN MOD-97.\n3. **Duplicate payment guard:** Compares `seller_vat_id::invoice_number` against your **Google Sheets** AP ledger (`Compare Datasets`) and flags duplicates immediately in **Slack**.\n4. **3-way compliance routing:** Archives valid invoices in **Google Drive** + books them in **Sheets**, auto-drafts a **Gmail** supplier rejection email listing exact failing rules for invalid ones, or routes plain PDFs to manual AP review.\n\n### Prerequisites\n- **Gmail**, **Google Drive**, **Google Sheets**, and **Slack** OAuth2 credentials.\n- Free **EuroInvoice API** key on [RapidAPI](https://rapidapi.com/korbenusfr/api/euroinvoice-api-factur-x-zugferd-ubl1) (Basic tier: 50 req/month, stateless, zero data retention).\n\n### Setup steps (5 min)\n1. Create a Google Sheet with an `Invoices` tab and headers: `invoice_key`, `status`, `compliance_score`, `standard`, `profile`, `invoice_number`, `issue_date`, `due_date`, `currency`, `seller_name`, `seller_vat_id`, `buyer_name`, `iban`, `net_total`, `vat_total`, `gross_total`, `due_payable_amount`, `error_count`, `warning_count`, `validation_notes`, `drive_file_url`, `sender_email`, `filename`, `processed_at`.\n2. Create an **HTTP Header Auth** credential (`Name: x-rapidapi-key`, `Value: YOUR_RAPIDAPI_KEY`) and assign it to both HTTP Request nodes in **Step 2**.\n3. Connect Gmail, Drive, Sheets, and Slack credentials and replace placeholder Sheet, Drive folder, and Slack channel IDs.\n4. Send a test email with a Factur-X / ZUGFeRD PDF or UBL XML attachment to verify end-to-end routing.\n\n### Customization\n- Replace Slack with Microsoft Teams or Email notifications.\n- Swap the HTTP endpoint URL if you run a self-hosted EN 16931 validator.\n- Append your ERP / accounting sync (Xero, QuickBooks, Pennylane, Odoo) after **Book Valid Invoice in AP Ledger**.",
+        "height": 1060,
+        "width": 540,
+        "color": 7
       },
       "id": "note-overview",
       "name": "Sticky Note — Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -470,
-        -280
-      ]
-    },
-    {
-      "parameters": {
-        "content": "### 1. Email Ingestion & Attachment Splitting\n- Watches **Gmail** for emails containing `.pdf` or `.xml` attachments.\n- Splits multi-attachment messages into 1 binary item (`data`) per file and drops signature images.",
-        "height": 460,
-        "width": 720,
-        "color": 5
-      },
-      "id": "note-phase1",
-      "name": "Sticky Note — 1. Email Ingestion",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        80,
-        -140
-      ]
-    },
-    {
-      "parameters": {
-        "content": "### 2. Parallel EN 16931 Validation & XML Extraction\n- Calls `/v1/validate` (compliance score + rule IDs) and `/v1/extract` (VAT, IBAN, totals, due date) in parallel.\n- Merges both API responses into a normalized AP record while preserving the original binary file.",
-        "height": 600,
-        "width": 740,
-        "color": 6
-      },
-      "id": "note-phase2",
-      "name": "Sticky Note — 2. Validation & Extraction",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        850,
-        -220
-      ]
-    },
-    {
-      "parameters": {
-        "content": "### 3. Stateful Duplicate Guard & Routing\n- Reads booked `invoice_key` rows from **Google Sheets** (`alwaysOutputData: true`).\n- **Compare Datasets** blocks duplicates with a **Slack** alert; new invoices enter the 3-way **Switch**.",
-        "height": 680,
-        "width": 560,
-        "color": 7
-      },
-      "id": "note-phase3",
-      "name": "Sticky Note — 3. Duplicate Guard & Switch",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        1640,
-        -160
-      ]
-    },
-    {
-      "parameters": {
-        "content": "### 4A. Compliant EN 16931 Invoice\nRenames & archives the original file to **Google Drive** → attaches the Drive URL → books totals in **Sheets** → notifies Finance on **Slack**.",
-        "height": 330,
-        "width": 980,
-        "color": 4
-      },
-      "id": "note-branch-valid",
-      "name": "Sticky Note — 4A. Compliant Path",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        2260,
+        -540,
         -350
       ]
     },
     {
       "parameters": {
-        "content": "### 4B. Non-Compliant EN 16931 Invoice\nLogs the failure in **Sheets** → if a supplier email exists, drafts a **Gmail** rejection listing every violated `BT-*` / `BR-CO-*` rule → alerts AP on **Slack**.",
-        "height": 450,
-        "width": 840,
-        "color": 3
+        "content": "## Step 1: Email Ingestion & Attachment Splitting\nWatches **Gmail** for incoming `.pdf` / `.xml` attachments, splits multi-file messages into 1 binary item (`data`) per invoice, and drops logo/signature images.",
+        "height": 470,
+        "width": 790,
+        "color": 5
       },
-      "id": "note-branch-invalid",
-      "name": "Sticky Note — 4B. Non-Compliant Path",
+      "id": "note-phase1",
+      "name": "Sticky Note — Step 1: Email Ingestion",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2260,
+        80,
+        -130
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Step 2: Parallel EN 16931 Validation & Extraction\nSends each PDF/XML binary to `/v1/validate` and `/v1/extract` in parallel, then merges compliance rules + accounting fields while preserving the original file.",
+        "height": 630,
+        "width": 800,
+        "color": 6
+      },
+      "id": "note-phase2",
+      "name": "Sticky Note — Step 2: Validation & Extraction",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        920,
+        -230
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Step 3: Duplicate Payment Guard & 3-Way Switch\nReads booked `invoice_key` rows from **Google Sheets** (`alwaysOutputData: true`). **Compare Datasets** blocks duplicates with a **Slack** alert; new invoices enter the **Switch**.",
+        "height": 700,
+        "width": 590,
+        "color": 2
+      },
+      "id": "note-phase3",
+      "name": "Sticky Note — Step 3: Duplicate Guard & Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1770,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Step 4A: Compliant EN 16931 Invoice\nRenames & archives the original file to **Google Drive** → attaches the Drive URL → books totals in **Sheets** → notifies Finance on **Slack**.",
+        "height": 380,
+        "width": 1070,
+        "color": 4
+      },
+      "id": "note-branch-valid",
+      "name": "Sticky Note — Step 4A: Compliant Path",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2410,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Step 4B: Non-Compliant EN 16931 Invoice\nLogs the rejection in **Sheets** → if a supplier email exists, drafts a **Gmail** rejection listing every failed `BT-*` / `BR-CO-*` rule → alerts AP on **Slack**.",
+        "height": 530,
+        "width": 890,
+        "color": 3
+      },
+      "id": "note-branch-invalid",
+      "name": "Sticky Note — Step 4B: Non-Compliant Path",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2410,
         20
       ]
     },
     {
       "parameters": {
-        "content": "### 4C. Plain PDF (No Embedded E-Invoice XML)\nLogs non-Factur-X / standard PDF attachments for manual AP entry in **Sheets** and notifies **Slack**.",
-        "height": 290,
-        "width": 620,
+        "content": "## Step 4C: Plain PDF (Manual AP Review)\nLogs standard PDFs without embedded Factur-X / ZUGFeRD / UBL XML in **Sheets** and notifies **Slack** for manual AP entry.",
+        "height": 360,
+        "width": 650,
         "color": 7
       },
       "id": "note-branch-manual",
-      "name": "Sticky Note — 4C. Manual Review Path",
+      "name": "Sticky Note — Step 4C: Manual Review Path",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2260,
-        510
+        2410,
+        590
+      ]
+    },
+    {
+      "parameters": {
+        "content": "👆 **Setup required (Step 2):**\nAssign your **HTTP Header Auth** credential (`x-rapidapi-key`) to both **Validate EN 16931 Compliance** and **Extract Structured Invoice JSON**.",
+        "height": 120,
+        "width": 520
+      },
+      "id": "note-setup-api",
+      "name": "Sticky Note — Setup RapidAPI Key",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        920,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "content": "👆 **Setup required (Step 3):**\nSelect your **Google Sheet ID** (`Invoices` tab) in **Read Existing AP Ledger** and in the 3 ledger append nodes on the right.",
+        "height": 120,
+        "width": 520
+      },
+      "id": "note-setup-sheets",
+      "name": "Sticky Note — Setup Google Sheet",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1770,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "content": "👆 **Setup required (Step 4A):**\nSelect your target **Google Drive** AP archive folder in **Archive Valid Invoice to Drive** and your **Slack** channel ID.",
+        "height": 120,
+        "width": 540
+      },
+      "id": "note-setup-drive",
+      "name": "Sticky Note — Setup Drive & Slack",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2410,
+        -560
       ]
     },
     {
@@ -134,8 +180,8 @@
       "type": "n8n-nodes-base.gmailTrigger",
       "typeVersion": 1.2,
       "position": [
-        140,
-        110
+        160,
+        120
       ],
       "credentials": {
         "gmailOAuth2": {
@@ -153,8 +199,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        390,
-        110
+        420,
+        120
       ]
     },
     {
@@ -185,8 +231,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        630,
-        110
+        680,
+        120
       ]
     },
     {
@@ -224,7 +270,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        920,
+        1000,
         -10
       ],
       "onError": "continueRegularOutput",
@@ -270,8 +316,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        920,
-        190
+        1000,
+        200
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -292,8 +338,8 @@
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3,
       "position": [
-        1180,
-        90
+        1270,
+        95
       ]
     },
     {
@@ -305,8 +351,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1420,
-        90
+        1530,
+        95
       ]
     },
     {
@@ -329,8 +375,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1720,
-        310
+        1860,
+        320
       ],
       "alwaysOutputData": true,
       "credentials": {
@@ -357,8 +403,8 @@
       "type": "n8n-nodes-base.compareDatasets",
       "typeVersion": 2.3,
       "position": [
-        1720,
-        90
+        1860,
+        95
       ]
     },
     {
@@ -377,8 +423,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        1990,
-        310
+        2140,
+        320
       ],
       "credentials": {
         "slackOAuth2Api": {
@@ -449,8 +495,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        1990,
-        90
+        2140,
+        95
       ]
     },
     {
@@ -474,8 +520,8 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        2320,
-        -180
+        2480,
+        -190
       ],
       "credentials": {
         "googleDriveOAuth2Api": {
@@ -493,8 +539,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2560,
-        -180
+        2740,
+        -190
       ]
     },
     {
@@ -523,8 +569,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2800,
-        -180
+        3000,
+        -190
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -549,8 +595,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        3040,
-        -180
+        3260,
+        -190
       ],
       "credentials": {
         "slackOAuth2Api": {
@@ -585,8 +631,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2320,
-        210
+        2480,
+        250
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -623,8 +669,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2560,
-        210
+        2740,
+        250
       ]
     },
     {
@@ -642,8 +688,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        2840,
-        130
+        3020,
+        170
       ],
       "credentials": {
         "gmailOAuth2": {
@@ -668,8 +714,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        2840,
-        300
+        3020,
+        350
       ],
       "credentials": {
         "slackOAuth2Api": {
@@ -704,8 +750,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2340,
-        620
+        2500,
+        740
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -730,8 +776,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        2620,
-        620
+        2780,
+        740
       ],
       "credentials": {
         "slackOAuth2Api": {
